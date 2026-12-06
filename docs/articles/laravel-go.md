@@ -10,6 +10,42 @@ Laravel Go (`go.laravel.com`) 関連の作業記録。技術記事化のため�
   - 詰まった点: ドキュメントにない・PHP 版と仕様が違う・ソースを読んで解決した点
 -->
 
+## authentication.md のスロットリング例がコンパイルできない
+
+ログインエンドポイントに `rate.PerMinute(5)` のスロットリングを実装した記録。
+
+### 背景
+
+- go.laravel.com v0.2.0、招待制テナント基盤(K98-61)で email+password ログインを実装
+- authentication.md の「Throttling login attempts」例をそのまま写そうとした
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. ドキュメント例の `_, _ = rate.Hit(...)` は戻り値が多い
+
+`docs/authentication.md` の例は `_, _ = rate.Hit(r, key, limit)` と2値を受けているが、実際の `rate.Hit(ctx, key, limit)` は `error` を1つだけ返す。このまま書くとコンパイルエラーになる。
+原因: ドキュメントが実装より古い(または未修正)。v0.2.0 時点ではソースが正しい。
+解決: `rate/rate.go` のシグネチャを読み、`_ = rate.Hit(r, key, limit)` に直した。`rate.Check` は `(Quota, error)`、記録しない(読み取りのみ)こともソースで確認した。
+
+#### 2. 例が `errors.AsType` を使っている
+
+ドキュメントは `errors.AsType[*rate.TooManyAttemptsError](err)` を使う。これは Go 1.26 で追加されたジェネリック版 `errors.As` 相当で、`go.mod` の `go 1.27` なら使える。古い Go なら `errors.As` に書き換える必要がある。
+
+### 良かった点(任意)
+
+- `TooManyAttemptsError.On("email", "...")` がそのまま validation エラーになり `web.Fail` に渡せる設計は分かりやすい
+- `client.Command(...)` / `CommandArgs` でコマンドも feature test できる。`AssertErrorOutputContains` で stderr、`AssertExitCode` で終了コードを検証できる
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go のドキュメントは写経できないことがある(0.x beta の実態)」
+- 「Laravel Go のレートリミット API 設計」
+
+### 掲載時の注意
+
+- メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
+- コマンド出力を貼る場合はプレースホルダに置き換える
+
 ## <トピック名(例: queue ワーカーがジョブを拾わない)>
 
 <何をやろうとしたかを1〜2行で>
