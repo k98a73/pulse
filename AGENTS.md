@@ -1,6 +1,17 @@
-# Laravel for Go Application
+# Pulse — Laravel Go Application
 
-This is a full-stack Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend.
+Pulse is a multi-tenant uptime monitoring service with public status pages, built on Laravel Go (0.x beta) with an Inertia + React + TypeScript + Tailwind frontend. Users register monitors (HTTP / TCP / keyword / SSL); a background engine checks them and broadcasts down/recovery events to dashboards and notifications; an unauthenticated page at `/status/<team>` publishes uptime history.
+
+- Local dev database: SQLite (`DATABASE_URL=sqlite:storage/database.sqlite`, driver `sqlite.Driver` in `bootstrap/app.go`).
+- Public status pages are served on subdomains: `pulse.<custom-domain>`.
+
+## Project Docs (read on demand)
+
+Read these only when the task touches the area — they are not needed for every change:
+
+- `docs/agents/product.md` — Domain overview, planned data model, roadmap. Read before working on monitors, checks, incidents, or status pages.
+- `docs/agents/architecture.md` — Feature-to-framework mapping (scheduler, tasks, queues, events, broadcasting) and planned package layout. Read before implementing the check engine or background plumbing.
+- `docs/agents/operations.md` — Deployment model, production env requirements, and GitHub repo settings. Read for deployment, CI, or repo-setting changes.
 
 ## Project Layout
 
