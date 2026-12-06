@@ -1,5 +1,16 @@
 {
-    "cSpell.words": ["gofmt", "gopls", "inertiajs", "laravel", "pstack", "vgpu", "viteplus", "wgsl"],
+    "cSpell.words": [
+        "gofmt",
+        "gopls",
+        "inertiajs",
+        "laravel",
+        "pstack",
+        "Successf",
+        "Usagef",
+        "vgpu",
+        "viteplus",
+        "wgsl"
+    ],
     "diffEditor.hideOriginalLineNumbers": true,
     "diffEditor.renderGutterMenu": false,
     "editor.bracketPairColorization.enabled": true,
@@ -47,15 +58,16 @@
         "formatting.gofumpt": false,
         "ui.completion.usePlaceholders": true,
         "ui.diagnostic.staticcheck": true,
-        "ui.inlayHints.hints": {
-            "assignVariableTypes": true,
-            "compositeLiteralFields": true,
-            "constantValues": true,
-            "functionTypeParameters": true,
-            "parameterNames": true,
-            "rangeVariableTypes": true
+        "ui.diagnostic.analyses": {
+            "ST1000": false
         }
     },
+    "go.inlayHints.assignVariableTypes": true,
+    "go.inlayHints.compositeLiteralFields": true,
+    "go.inlayHints.constantValues": true,
+    "go.inlayHints.functionTypeParameters": true,
+    "go.inlayHints.parameterNames": true,
+    "go.inlayHints.rangeVariableTypes": true,
     "js/ts.updateImportsOnFileMove.enabled": "always",
     "tailwindCSS.experimental.classRegex": [
         ["clsx\\(([^)]*)\\)", "(?:'|\"|`)([^'\"`]*)"],
