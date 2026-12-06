@@ -1,22 +1,22 @@
 # Requires: brew install betterleaks pre-commit
 # Setup:    pre-commit install --hook-type pre-commit --hook-type pre-push
 default_install_hook_types:
-  - pre-commit
-  - pre-push
+    - pre-commit
+    - pre-push
 
 repos:
-  - repo: local
-    hooks:
-      - id: betterleaks
-        name: betterleaks (staged)
-        entry: betterleaks git . --staged --no-banner
-        language: system
-        pass_filenames: false
-        stages: [pre-commit]
+    - repo: local
+      hooks:
+          - id: betterleaks
+            name: betterleaks (staged)
+            entry: betterleaks git . --staged --no-banner
+            language: system
+            pass_filenames: false
+            stages: [pre-commit]
 
-      - id: betterleaks-push
-        name: betterleaks (push range)
-        entry: scripts/betterleaks-pre-push.sh
-        language: script
-        pass_filenames: false
-        stages: [pre-push]
+          - id: betterleaks-push
+            name: betterleaks (push range)
+            entry: scripts/betterleaks-pre-push.sh
+            language: script
+            pass_filenames: false
+            stages: [pre-push]
