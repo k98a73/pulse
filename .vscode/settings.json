@@ -4,8 +4,9 @@
     "gopls",
     "inertiajs",
     "laravel",
-    "viteplus",
+    "pstack",
     "vgpu",
+    "viteplus",
     "wgsl"
   ],
   "diffEditor.hideOriginalLineNumbers": true,
@@ -55,12 +56,14 @@
     "formatting.gofumpt": false,
     "ui.completion.usePlaceholders": true,
     "ui.diagnostic.staticcheck": true,
-    "ui.inlayhint.assignVariableTypes": true,
-    "ui.inlayhint.compositeLiteralFields": true,
-    "ui.inlayhint.constantValues": true,
-    "ui.inlayhint.functionTypeParameters": true,
-    "ui.inlayhint.parameterNames": true,
-    "ui.inlayhint.rangeVariableTypes": true
+    "ui.inlayHints.hints": {
+      "assignVariableTypes": true,
+      "compositeLiteralFields": true,
+      "constantValues": true,
+      "functionTypeParameters": true,
+      "parameterNames": true,
+      "rangeVariableTypes": true
+    }
   },
   "typescript.updateImportsOnFileMove.enabled": "always",
   "tailwindCSS.experimental.classRegex": [
