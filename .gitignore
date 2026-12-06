@@ -43,3 +43,5 @@ go.work.sum
 /storage/framework/air
 /storage/framework/air-queue
 /storage/database.sqlite
+/storage/framework/sessions
+/storage/logs
