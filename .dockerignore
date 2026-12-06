@@ -1,0 +1,12 @@
+node_modules
+public/build
+storage/framework/air
+storage/framework/air-queue
+storage/database.sqlite
+storage/logs
+.env
+.git
+.github
+docs
+tests
+pstack
