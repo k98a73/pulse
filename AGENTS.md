@@ -25,6 +25,7 @@ Read these only when the task touches the area — they are not needed for every
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Enable git hooks (secret scanning via betterleaks): `brew install betterleaks pre-commit && pre-commit install --hook-type pre-commit --hook-type pre-push`
 
 ## Conventions
 
