@@ -13,7 +13,7 @@ var User = factory.New(func(fake *factory.Faker) models.User {
 		EmailVerifiedAt: new(fake.Now()),
 		Password:        fake.Password(),
 	}
-})
+}).For("team", Team)
 
 func Unverified(_ *factory.Faker, user *models.User) {
 	user.EmailVerifiedAt = nil
