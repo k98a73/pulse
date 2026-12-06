@@ -1,0 +1,26 @@
+{
+  "name": "pstack",
+  "version": "0.15.51",
+  "description": "Devin adaptation of pstack: rigorous agent workflows using SWE models.",
+  "author": {
+    "name": "Lauren Tan"
+  },
+  "homepage": "https://github.com/backnotprop/pstack",
+  "repository": "https://github.com/backnotprop/pstack",
+  "license": "MIT",
+  "logo": "assets/logo.png",
+  "keywords": [
+    "pstack",
+    "poteto-mode",
+    "workflow",
+    "principles",
+    "subagents",
+    "unslop",
+    "devin",
+    "swe"
+  ],
+  "skills": "skills",
+  "platforms": [
+    "local"
+  ]
+}
