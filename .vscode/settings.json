@@ -1,0 +1,64 @@
+{
+    "cSpell.words": ["gofmt", "gopls", "inertiajs", "laravel", "pstack", "vgpu", "viteplus", "wgsl"],
+    "diffEditor.hideOriginalLineNumbers": true,
+    "diffEditor.renderGutterMenu": false,
+    "editor.bracketPairColorization.enabled": true,
+    "editor.codeActionsOnSave": {
+        "source.organizeImports": "explicit"
+    },
+    "editor.formatOnSave": true,
+    "editor.guides.bracketPairs": true,
+    "editor.guides.highlightActiveIndentation": true,
+    "editor.guides.indentation": true,
+    "editor.linkedEditing": true,
+    "explorer.compactFolders": false,
+    "scm.compactFolders": false,
+    "scm.defaultViewMode": "tree",
+    "workbench.editor.customLabels.enabled": true,
+    "workbench.editor.customLabels.patterns": {
+        "**/*": "${dirname}/${filename}.${extname}"
+    },
+    "workbench.editor.enablePreview": false,
+    "workbench.editor.enablePreviewFromQuickOpen": false,
+    "[go]": {
+        "editor.defaultFormatter": "golang.go",
+        "editor.formatOnSave": true
+    },
+    "[typescript]": {
+        "editor.defaultFormatter": "oxc.oxc-vscode",
+        "editor.formatOnSave": true
+    },
+    "[typescriptreact]": {
+        "editor.defaultFormatter": "oxc.oxc-vscode",
+        "editor.formatOnSave": true
+    },
+    "[javascript]": {
+        "editor.defaultFormatter": "oxc.oxc-vscode",
+        "editor.formatOnSave": true
+    },
+    "[css]": {
+        "editor.defaultFormatter": "oxc.oxc-vscode",
+        "editor.formatOnSave": true
+    },
+    "go.formatTool": "gofmt",
+    "go.lintTool": "staticcheck",
+    "go.useLanguageServer": true,
+    "gopls": {
+        "formatting.gofumpt": false,
+        "ui.completion.usePlaceholders": true,
+        "ui.diagnostic.staticcheck": true,
+        "ui.inlayHints.hints": {
+            "assignVariableTypes": true,
+            "compositeLiteralFields": true,
+            "constantValues": true,
+            "functionTypeParameters": true,
+            "parameterNames": true,
+            "rangeVariableTypes": true
+        }
+    },
+    "js/ts.updateImportsOnFileMove.enabled": "always",
+    "tailwindCSS.experimental.classRegex": [
+        ["clsx\\(([^)]*)\\)", "(?:'|\"|`)([^'\"`]*)"],
+        ["cn\\(([^)]*)\\)", "(?:'|\"|`)([^'\"`]*)"]
+    ]
+}
