@@ -11,21 +11,9 @@ Read these only when the task touches the area — they are not needed for every
 
 - `docs/agents/product.md` — Domain overview, planned data model, roadmap. Read before working on monitors, checks, incidents, or status pages.
 - `docs/agents/architecture.md` — Feature-to-framework mapping (scheduler, tasks, queues, events, broadcasting) and planned package layout. Read before implementing the check engine or background plumbing.
+- `docs/agents/layout.md` — What lives in each top-level package. Read before creating a new package or when unsure where code belongs.
+- `docs/agents/skills.md` — Index of `.agents/skills/` and when to load each. Read before loading a skill.
 - `docs/agents/operations.md` — Deployment model, production env requirements, and GitHub repo settings. Read for deployment, CI, or repo-setting changes.
-
-## Project Layout
-
-- `bootstrap/app.go` — Application options (`bootstrap.Options()`), routes, middleware, database drivers, migrations, seeders, commands, schedule, listeners, jobs, and services.
-- `routes/` — Route definitions (`web.go`, `api.go`, `channels.go`).
-- `handlers/` — Request handler packages organized by resource.
-- `models/` — Database models (and `CurrentUser`).
-- `services/` — Application services built in `services.New` and accessed via `services.From(ctx)`.
-- `commands/` — Console commands and scheduled tasks.
-- `jobs/` — Queued jobs.
-- `events/` & `listeners/` — Application events and listeners.
-- `database/` — Migrations, seeders, and factories.
-- `resources/js/pages/` — Inertia React page components.
-- `tests/feature/` — Feature and direct component tests using `tests.New(t)`.
 
 ## Commands
 
@@ -47,13 +35,4 @@ Read these only when the task touches the area — they are not needed for every
 
 ## Skills
 
-Load the relevant skill under `.agents/skills/` when working on these areas:
-
-- `writing-laravel-go-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Go style.
-- `database-and-models` — Models, queries, relationships, forward-only migrations, schema builder, and factories.
-- `validation-and-input` — Typed request bodies (`r.Validate`), query structs (`r.Query`), `validation.For` rules, and custom rules.
-- `auth-and-authorization` — Session/request authentication, `models.CurrentUser`, `auth.Ability` policies, and permission checks.
-- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
-- `testing-laravel-go-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
-- `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
-- `upgrading-laravel-go` — Upgrading `go.laravel.com` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
+Load the relevant skill under `.agents/skills/` for the area you are working in — see `docs/agents/skills.md` for the index.
