@@ -65,7 +65,7 @@
       "rangeVariableTypes": true
     }
   },
-  "typescript.updateImportsOnFileMove.enabled": "always",
+  "js/ts.updateImportsOnFileMove.enabled": "always",
   "tailwindCSS.experimental.classRegex": [
     [
       "clsx\\(([^)]*)\\)",
