@@ -42,3 +42,13 @@ For Laravel Go specifically, use [docs/articles/laravel-go.md](docs/articles/lar
 ## Skills
 
 Load the relevant skill under `.agents/skills/` for the area you are working in — see `docs/agents/skills.md` for the index.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in the Linear `pulse` project (k98a73 workspace), not GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root, ADRs under `docs/adr/`. See `docs/agents/domain.md`.
