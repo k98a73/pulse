@@ -3,6 +3,8 @@ package commands
 import (
 	"context"
 	"flag"
+	"net/mail"
+	"strings"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/console"
@@ -29,7 +31,6 @@ func (*CreateUser) Arguments() []laravel.Argument {
 	return []laravel.Argument{
 		{Name: "name", Description: "The user's name", Required: true},
 		{Name: "email", Description: "The user's email address", Required: true},
-		{Name: "password", Description: "The user's password (prompted if omitted)", Required: false},
 	}
 }
 
@@ -49,14 +50,14 @@ func (u *CreateUser) Run(ctx context.Context, c *console.Console) error {
 		return err
 	}
 
-	password := ""
-	if len(c.Args) > 2 {
-		password = c.Args[2]
-	} else {
-		password, err = c.Secret(ctx, "Password", console.Required())
-		if err != nil {
-			return err
-		}
+	email := strings.ToLower(strings.TrimSpace(c.Args[1]))
+	if address, err := mail.ParseAddress(email); err != nil || address.Address != email {
+		return console.Usagef("invalid email address %q", c.Args[1])
+	}
+
+	password, err := c.Secret(ctx, "Password", console.Required())
+	if err != nil {
+		return err
 	}
 
 	hashed, err := hash.Make(ctx, password)
@@ -67,7 +68,7 @@ func (u *CreateUser) Run(ctx context.Context, c *console.Console) error {
 	user := models.User{
 		TeamID:   team.ID,
 		Name:     c.Args[0],
-		Email:    c.Args[1],
+		Email:    email,
 		Password: hashed,
 	}
 	if err := model.Create(ctx, &user); err != nil {

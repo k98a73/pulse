@@ -36,6 +36,9 @@ func (t *CreateTeam) Run(ctx context.Context, c *console.Console) error {
 	if slug == "" {
 		slug = str.Slug(name)
 	}
+	if slug == "" {
+		return console.Usagef("the team name does not produce a slug; provide --slug")
+	}
 
 	team := models.Team{Name: name, Slug: slug}
 	if err := model.Create(ctx, &team); err != nil {
