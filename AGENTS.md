@@ -33,6 +33,12 @@ Read these only when the task touches the area — they are not needed for every
 - Write expressive, direct, idiomatic Go. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## Recording work in docs/articles
+
+When work hits a snag, fails, or requires non-obvious troubleshooting, record it in `docs/articles/` as raw material for future technical articles. Follow the template at [docs/articles/_template.md](docs/articles/_template.md): one file per service/tool named after it (no dates), topics appended as `##` sections. Never include secrets, account emails, project IDs, or tokens.
+
+For Laravel Go specifically, use [docs/articles/laravel-go.md](docs/articles/laravel-go.md). Record anything that would interest someone evaluating Laravel Go — not just snags, but also good points, bad points, and gotchas (e.g. differences from Laravel PHP, framework beta rough edges, undocumented APIs you had to read the source for).
+
 ## Skills
 
 Load the relevant skill under `.agents/skills/` for the area you are working in — see `docs/agents/skills.md` for the index.
