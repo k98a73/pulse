@@ -13,6 +13,7 @@ Read these only when the task touches the area — they are not needed for every
 - `docs/agents/architecture.md` — Feature-to-framework mapping (scheduler, tasks, queues, events, broadcasting) and planned package layout. Read before implementing the check engine or background plumbing.
 - `docs/agents/layout.md` — What lives in each top-level package. Read before creating a new package or when unsure where code belongs.
 - `docs/agents/skills.md` — Index of `.agents/skills/` and when to load each. Read before loading a skill.
+- `docs/agents/testing.md` — Per-repo test strategy and rules. Read before writing or editing tests.
 - `docs/agents/operations.md` — Deployment model, production env requirements, and GitHub repo settings. Read for deployment, CI, or repo-setting changes.
 
 ## Commands
