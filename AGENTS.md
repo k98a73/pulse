@@ -51,6 +51,13 @@ Load the relevant skill under `.agents/skills/` for the area you are working in 
 
 Issues are tracked in the Linear `pulse` project (k98a73 workspace), not GitHub Issues. See `docs/agents/issue-tracker.md`.
 
+Work branches must be named `<prefix>/<Issue ID>-<チケット内容>`:
+
+- `prefix`: change type such as `fix`, `ft`
+- `Issue ID`: the Linear issue ID (e.g. `K98-62`)
+- `チケット内容`: what the ticket implements, in concise English, kebab-case
+- Example: `ft/k98-62-monitor-crud-http`. Never include personal identifiers (username, email local part, etc.) in branch names.
+
 ### Domain docs
 
 Single-context: `GLOSSARY.md` at the repo root, ADRs under `docs/adr/`. See `docs/agents/domain.md`.
