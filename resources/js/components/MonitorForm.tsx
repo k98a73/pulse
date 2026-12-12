@@ -1,5 +1,8 @@
 import { Form, Link } from '@inertiajs/react';
 
+import { Button } from '@/components/ui/button';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
@@ -9,130 +12,105 @@ interface Props {
     submitLabel: string;
 }
 
-const inputClass = 'w-full rounded-md border border-[#1b1b18]/20 px-3 py-2 text-sm';
-const labelClass = 'mb-1 block text-sm text-[#706f6c]';
-
 export default function MonitorForm({ action, method, monitor, submitLabel }: Props) {
     return (
         <Form action={action} method={method}>
             {({ errors, processing }) => (
-                <div className="flex flex-col gap-4">
-                    <div>
-                        <label htmlFor="name" className={labelClass}>
-                            Name
-                        </label>
-                        <input
+                <FieldGroup>
+                    <Field data-invalid={!!errors.name || undefined}>
+                        <FieldLabel htmlFor="name">Name</FieldLabel>
+                        <Input
                             id="name"
                             type="text"
                             name="name"
                             required
                             autoFocus
                             defaultValue={monitor?.name}
-                            className={inputClass}
+                            aria-invalid={!!errors.name || undefined}
                         />
-                        {errors.name && <p className="mt-1 text-sm text-red-600">{errors.name}</p>}
-                    </div>
+                        <FieldError>{errors.name}</FieldError>
+                    </Field>
 
-                    <div>
-                        <label htmlFor="target" className={labelClass}>
-                            Target URL
-                        </label>
-                        <input
+                    <Field data-invalid={!!errors.target || undefined}>
+                        <FieldLabel htmlFor="target">Target URL</FieldLabel>
+                        <Input
                             id="target"
                             type="url"
                             name="target"
                             required
                             placeholder="https://example.com"
                             defaultValue={monitor?.target}
-                            className={inputClass}
+                            aria-invalid={!!errors.target || undefined}
                         />
-                        {errors.target && <p className="mt-1 text-sm text-red-600">{errors.target}</p>}
-                    </div>
+                        <FieldError>{errors.target}</FieldError>
+                    </Field>
 
                     <div className="grid grid-cols-3 gap-4">
-                        <div>
-                            <label htmlFor="interval_seconds" className={labelClass}>
-                                Interval (s)
-                            </label>
-                            <input
+                        <Field data-invalid={!!errors.interval_seconds || undefined}>
+                            <FieldLabel htmlFor="interval_seconds">Interval (s)</FieldLabel>
+                            <Input
                                 id="interval_seconds"
                                 type="number"
                                 name="interval_seconds"
                                 required
                                 min={30}
-                                defaultValue={monitor?.interval_seconds ?? 60}
-                                className={inputClass}
+                                defaultValue={String(monitor?.interval_seconds ?? 60)}
+                                aria-invalid={!!errors.interval_seconds || undefined}
                             />
-                            {errors.interval_seconds && (
-                                <p className="mt-1 text-sm text-red-600">{errors.interval_seconds}</p>
-                            )}
-                        </div>
+                            <FieldError>{errors.interval_seconds}</FieldError>
+                        </Field>
 
-                        <div>
-                            <label htmlFor="timeout_seconds" className={labelClass}>
-                                Timeout (s)
-                            </label>
-                            <input
+                        <Field data-invalid={!!errors.timeout_seconds || undefined}>
+                            <FieldLabel htmlFor="timeout_seconds">Timeout (s)</FieldLabel>
+                            <Input
                                 id="timeout_seconds"
                                 type="number"
                                 name="timeout_seconds"
                                 required
                                 min={1}
-                                defaultValue={monitor?.timeout_seconds ?? 10}
-                                className={inputClass}
+                                defaultValue={String(monitor?.timeout_seconds ?? 10)}
+                                aria-invalid={!!errors.timeout_seconds || undefined}
                             />
-                            {errors.timeout_seconds && (
-                                <p className="mt-1 text-sm text-red-600">{errors.timeout_seconds}</p>
-                            )}
-                        </div>
+                            <FieldError>{errors.timeout_seconds}</FieldError>
+                        </Field>
 
-                        <div>
-                            <label htmlFor="expected_status" className={labelClass}>
-                                Expected status
-                            </label>
-                            <input
+                        <Field data-invalid={!!errors.expected_status || undefined}>
+                            <FieldLabel htmlFor="expected_status">Expected status</FieldLabel>
+                            <Input
                                 id="expected_status"
                                 type="number"
                                 name="expected_status"
                                 required
                                 min={100}
                                 max={599}
-                                defaultValue={monitor?.expected_status ?? 200}
-                                className={inputClass}
+                                defaultValue={String(monitor?.expected_status ?? 200)}
+                                aria-invalid={!!errors.expected_status || undefined}
                             />
-                            {errors.expected_status && (
-                                <p className="mt-1 text-sm text-red-600">{errors.expected_status}</p>
-                            )}
-                        </div>
+                            <FieldError>{errors.expected_status}</FieldError>
+                        </Field>
                     </div>
 
-                    <div>
-                        <label htmlFor="keyword" className={labelClass}>
-                            Keyword (optional)
-                        </label>
-                        <input
+                    <Field data-invalid={!!errors.keyword || undefined}>
+                        <FieldLabel htmlFor="keyword">Keyword (optional)</FieldLabel>
+                        <Input
                             id="keyword"
                             type="text"
                             name="keyword"
                             defaultValue={monitor?.keyword ?? ''}
-                            className={inputClass}
+                            aria-invalid={!!errors.keyword || undefined}
                         />
-                        {errors.keyword && <p className="mt-1 text-sm text-red-600">{errors.keyword}</p>}
-                    </div>
+                        <FieldError>{errors.keyword}</FieldError>
+                    </Field>
 
                     <div className="flex items-center gap-3">
-                        <button
-                            type="submit"
-                            disabled={processing}
-                            className="rounded-md bg-[#1b1b18] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                        >
+                        <Button type="submit" disabled={processing}>
                             {submitLabel}
-                        </button>
-                        <Link href="/monitors" className="text-sm text-[#706f6c] underline">
+                        </Button>
+                        <Button variant="ghost" render={<Link href="/monitors" />}>
                             Cancel
-                        </Link>
+                        </Button>
                     </div>
-                </div>
+                </FieldGroup>
             )}
         </Form>
     );

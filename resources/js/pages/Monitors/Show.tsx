@@ -1,5 +1,9 @@
 import { Form, Link } from '@inertiajs/react';
 
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
@@ -13,48 +17,54 @@ export default function Show({ monitor }: Props) {
         ['Timeout', `${monitor.timeout_seconds}s`],
         ['Expected status', String(monitor.expected_status)],
         ['Keyword', monitor.keyword ?? '—'],
-        ['Status', monitor.is_paused ? 'Paused' : 'Active'],
         ['Next check', monitor.next_check_at ? new Date(monitor.next_check_at).toLocaleString() : '—'],
     ];
 
     return (
-        <div className="min-h-screen bg-white px-6 py-10 text-[#1b1b18]">
+        <div className="min-h-screen bg-background px-6 py-10 text-foreground">
             <main className="mx-auto w-full max-w-3xl">
                 <div className="mb-6 flex items-center justify-between">
-                    <h1 className="text-lg font-medium">{monitor.name}</h1>
                     <div className="flex items-center gap-2">
-                        <Link
-                            href={`/monitors/${monitor.id}/edit`}
-                            className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm"
-                        >
+                        <h1 className="text-lg font-medium">{monitor.name}</h1>
+                        <Badge variant={monitor.is_paused ? 'secondary' : 'default'}>
+                            {monitor.is_paused ? 'Paused' : 'Active'}
+                        </Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Button variant="outline" render={<Link href={`/monitors/${monitor.id}/edit`} />}>
                             Edit
-                        </Link>
+                        </Button>
                         <Form action={`/monitors/${monitor.id}/pause`} method={monitor.is_paused ? 'delete' : 'post'}>
                             {({ processing }) => (
-                                <button
-                                    type="submit"
-                                    disabled={processing}
-                                    className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm disabled:opacity-50"
-                                >
+                                <Button type="submit" variant="outline" disabled={processing}>
                                     {monitor.is_paused ? 'Resume' : 'Pause'}
-                                </button>
+                                </Button>
                             )}
                         </Form>
                     </div>
                 </div>
 
-                <dl className="flex flex-col gap-3 rounded-md border border-[#1b1b18]/20 px-4 py-3">
-                    {rows.map(([label, value]) => (
-                        <div key={label} className="flex justify-between text-sm">
-                            <dt className="text-[#706f6c]">{label}</dt>
-                            <dd>{value}</dd>
+                <Card>
+                    <CardContent>
+                        <dl className="flex flex-col gap-3">
+                            {rows.map(([label, value]) => (
+                                <div key={label} className="flex justify-between text-sm">
+                                    <dt className="text-muted-foreground">{label}</dt>
+                                    <dd>{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                        <Separator className="my-3" />
+                        <div className="flex justify-between text-sm">
+                            <span className="text-muted-foreground">Status</span>
+                            <span>{monitor.is_paused ? 'Paused' : 'Active'}</span>
                         </div>
-                    ))}
-                </dl>
+                    </CardContent>
+                </Card>
 
-                <Link href="/monitors" className="mt-6 inline-block text-sm text-[#706f6c] underline">
+                <Button variant="link" render={<Link href="/monitors" />} className="mt-6 px-0">
                     Back to monitors
-                </Link>
+                </Button>
             </main>
         </div>
     );

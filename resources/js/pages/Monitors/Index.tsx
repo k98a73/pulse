@@ -1,5 +1,19 @@
-import { Form, Link } from '@inertiajs/react';
+import { Form, Link, router } from '@inertiajs/react';
 
+import {
+    AlertDialog,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
@@ -8,80 +22,102 @@ interface Props {
 
 export default function Index({ monitors }: Props) {
     return (
-        <div className="min-h-screen bg-white px-6 py-10 text-[#1b1b18]">
+        <div className="min-h-screen bg-background px-6 py-10 text-foreground">
             <main className="mx-auto w-full max-w-3xl">
                 <div className="mb-6 flex items-center justify-between">
                     <h1 className="text-lg font-medium">Monitors</h1>
-                    <Link
-                        href="/monitors/create"
-                        className="rounded-md bg-[#1b1b18] px-3 py-1.5 text-sm font-medium text-white"
-                    >
-                        New monitor
-                    </Link>
+                    <Button render={<Link href="/monitors/create" />}>New monitor</Button>
                 </div>
 
                 {monitors.length === 0 ? (
-                    <p className="text-sm text-[#706f6c]">No monitors yet.</p>
+                    <Empty className="border">
+                        <EmptyHeader>
+                            <EmptyTitle>No monitors yet</EmptyTitle>
+                            <EmptyDescription>Create your first monitor to start checking uptime.</EmptyDescription>
+                        </EmptyHeader>
+                    </Empty>
                 ) : (
                     <ul className="flex flex-col gap-3">
                         {monitors.map((monitor) => (
-                            <li
-                                key={monitor.id}
-                                className="flex items-center justify-between rounded-md border border-[#1b1b18]/20 px-4 py-3"
-                            >
-                                <div>
-                                    <Link href={`/monitors/${monitor.id}`} className="text-sm font-medium underline">
-                                        {monitor.name}
-                                    </Link>
-                                    <p className="mt-0.5 text-sm text-[#706f6c]">
-                                        {monitor.target} · every {monitor.interval_seconds}s
-                                        {monitor.is_paused && ' · paused'}
-                                    </p>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Link
-                                        href={`/monitors/${monitor.id}/edit`}
-                                        className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm"
-                                    >
-                                        Edit
-                                    </Link>
-                                    <Form
-                                        action={`/monitors/${monitor.id}/pause`}
-                                        method={monitor.is_paused ? 'delete' : 'post'}
-                                    >
-                                        {({ processing }) => (
-                                            <button
-                                                type="submit"
-                                                disabled={processing}
-                                                className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm disabled:opacity-50"
+                            <li key={monitor.id}>
+                                <Card>
+                                    <CardContent className="flex items-center justify-between">
+                                        <div>
+                                            <div className="flex items-center gap-2">
+                                                <Link
+                                                    href={`/monitors/${monitor.id}`}
+                                                    className="text-sm font-medium underline"
+                                                >
+                                                    {monitor.name}
+                                                </Link>
+                                                {monitor.is_paused && <Badge variant="secondary">Paused</Badge>}
+                                            </div>
+                                            <p className="mt-0.5 text-sm text-muted-foreground">
+                                                {monitor.target} · every {monitor.interval_seconds}s
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                render={<Link href={`/monitors/${monitor.id}/edit`} />}
                                             >
-                                                {monitor.is_paused ? 'Resume' : 'Pause'}
-                                            </button>
-                                        )}
-                                    </Form>
-                                    <Form action={`/monitors/${monitor.id}`} method="delete">
-                                        {({ processing }) => (
-                                            <button
-                                                type="submit"
-                                                disabled={processing}
-                                                onClick={(e) => {
-                                                    if (!confirm('Delete this monitor?')) e.preventDefault();
-                                                }}
-                                                className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm text-red-600 disabled:opacity-50"
+                                                Edit
+                                            </Button>
+                                            <Form
+                                                action={`/monitors/${monitor.id}/pause`}
+                                                method={monitor.is_paused ? 'delete' : 'post'}
                                             >
-                                                Delete
-                                            </button>
-                                        )}
-                                    </Form>
-                                </div>
+                                                {({ processing }) => (
+                                                    <Button
+                                                        type="submit"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={processing}
+                                                    >
+                                                        {monitor.is_paused ? 'Resume' : 'Pause'}
+                                                    </Button>
+                                                )}
+                                            </Form>
+                                            <AlertDialog>
+                                                <AlertDialogTrigger
+                                                    render={
+                                                        <Button variant="outline" size="sm">
+                                                            Delete
+                                                        </Button>
+                                                    }
+                                                />
+                                                <AlertDialogContent>
+                                                    <AlertDialogHeader>
+                                                        <AlertDialogTitle>Delete this monitor?</AlertDialogTitle>
+                                                        <AlertDialogDescription>
+                                                            {monitor.name} will be permanently deleted. This action
+                                                            cannot be undone.
+                                                        </AlertDialogDescription>
+                                                    </AlertDialogHeader>
+                                                    <AlertDialogFooter>
+                                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                        <AlertDialogCancel
+                                                            variant="destructive"
+                                                            value="confirm"
+                                                            action={() => router.delete(`/monitors/${monitor.id}`)}
+                                                        >
+                                                            Delete
+                                                        </AlertDialogCancel>
+                                                    </AlertDialogFooter>
+                                                </AlertDialogContent>
+                                            </AlertDialog>
+                                        </div>
+                                    </CardContent>
+                                </Card>
                             </li>
                         ))}
                     </ul>
                 )}
 
-                <Link href="/dashboard" className="mt-6 inline-block text-sm text-[#706f6c] underline">
+                <Button variant="link" render={<Link href="/dashboard" />} className="mt-6 px-0">
                     Back to dashboard
-                </Link>
+                </Button>
             </main>
         </div>
     );
