@@ -33,6 +33,7 @@ Read these only when the task touches the area — they are not needed for every
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's authorization policy alongside the model (or in `policies/` if the project uses one), and group small sets of events or listeners together rather than splitting every type into its own file.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`Index`, `Show`, `Create`, `Store`, `Edit`, `Update`, `Destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler package rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Go. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
+- When implementing UI, load the `ui-sdk` skill first and check whether the UI you're building can reuse any of UI SDK's React components before writing custom ones.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
 ## Recording work in docs/articles
@@ -50,6 +51,13 @@ Load the relevant skill under `.agents/skills/` for the area you are working in 
 ### Issue tracker
 
 Issues are tracked in the Linear `pulse` project (k98a73 workspace), not GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+Work branches must be named `<prefix>/<Issue ID>-<チケット内容>`:
+
+- `prefix`: change type such as `fix`, `ft`
+- `Issue ID`: the Linear issue ID (e.g. `K98-62`)
+- `チケット内容`: what the ticket implements, in concise English, kebab-case
+- Example: `ft/k98-62-monitor-crud-http`. Never include personal identifiers (username, email local part, etc.) in branch names.
 
 ### Domain docs
 

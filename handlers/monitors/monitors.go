@@ -1,0 +1,149 @@
+package monitors
+
+import (
+	"net/http"
+
+	"go.laravel.com/date"
+	"go.laravel.com/inertia"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+
+	"app/models"
+)
+
+type MonitorForm struct {
+	Name            string  `json:"name"`
+	Target          string  `json:"target"`
+	IntervalSeconds int64   `json:"interval_seconds"`
+	TimeoutSeconds  int64   `json:"timeout_seconds"`
+	ExpectedStatus  int64   `json:"expected_status"`
+	Keyword         *string `json:"keyword"`
+}
+
+func (f *MonitorForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Name, rule.Required, rule.Max(255)),
+		rule.Field(&f.Target, rule.Required, rule.URL),
+		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30)),
+		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(f.IntervalSeconds)),
+		rule.Field(&f.ExpectedStatus, rule.Required, rule.Between(100, 599)),
+		rule.Field(&f.Keyword, rule.Max(255)),
+	)
+}
+
+func Index(r *web.Request) *web.Response {
+	monitors, err := model.Query[models.Monitor]().
+		WhereEq("team_id", models.CurrentUser(r).TeamID).
+		Latest("id").
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Monitors/Index", inertia.Props{"monitors": monitors})
+}
+
+func Create(r *web.Request) *web.Response {
+	return inertia.Render("Monitors/Create")
+}
+
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[MonitorForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	now := date.Now(r)
+	monitor := models.Monitor{
+		TeamID:          models.CurrentUser(r).TeamID,
+		Name:            form.Name,
+		Type:            models.MonitorTypeHTTP,
+		Target:          form.Target,
+		IntervalSeconds: form.IntervalSeconds,
+		TimeoutSeconds:  form.TimeoutSeconds,
+		ExpectedStatus:  form.ExpectedStatus,
+		Keyword:         form.Keyword,
+		NextCheckAt:     &now,
+	}
+	if err := model.Create(r, &monitor); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.RedirectRoute("monitors.show", "monitor", &monitor)
+}
+
+func Show(r *web.Request) *web.Response {
+	monitor, err := TeamMonitor(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor})
+}
+
+func Edit(r *web.Request) *web.Response {
+	monitor, err := TeamMonitor(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Monitors/Edit", inertia.Props{"monitor": monitor})
+}
+
+func Update(r *web.Request) *web.Response {
+	monitor, err := TeamMonitor(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	form, err := r.Validate[MonitorForm]()
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	monitor.Name = form.Name
+	monitor.Target = form.Target
+	monitor.IntervalSeconds = form.IntervalSeconds
+	monitor.TimeoutSeconds = form.TimeoutSeconds
+	monitor.ExpectedStatus = form.ExpectedStatus
+	monitor.Keyword = form.Keyword
+
+	if !monitor.IsPaused {
+		now := date.Now(r)
+		monitor.NextCheckAt = &now
+	}
+
+	if err := model.Save(r, &monitor); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.RedirectRoute("monitors.show", "monitor", &monitor)
+}
+
+func Destroy(r *web.Request) *web.Response {
+	monitor, err := TeamMonitor(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	if err := model.Delete(r, &monitor); err != nil {
+		return web.Fail(err)
+	}
+
+	return web.RedirectRoute("monitors.index")
+}
+
+func TeamMonitor(r *web.Request) (models.Monitor, error) {
+	monitor, err := model.FromRoute[models.Monitor](r, "monitor")
+	if err != nil {
+		return monitor, err
+	}
+
+	if monitor.TeamID != models.CurrentUser(r).TeamID {
+		return monitor, &web.Error{Status: http.StatusNotFound}
+	}
+
+	return monitor, nil
+}

@@ -1,4 +1,7 @@
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
+
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface Props {
     team: {
@@ -10,22 +13,25 @@ interface Props {
 
 export default function Dashboard({ team }: Props) {
     return (
-        <div className="flex min-h-screen items-center justify-center bg-white px-6 text-[#1b1b18]">
+        <div className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground">
             <Form action="/logout" method="post" className="absolute top-6 right-6">
                 {({ processing }) => (
-                    <button
-                        type="submit"
-                        disabled={processing}
-                        className="rounded-md border border-[#1b1b18]/20 px-3 py-1.5 text-sm text-[#1b1b18] disabled:opacity-50"
-                    >
+                    <Button type="submit" variant="outline" disabled={processing}>
                         Log out
-                    </button>
+                    </Button>
                 )}
             </Form>
-            <main className="text-[#706f6c]">
-                <h1 className="text-lg font-medium text-[#1b1b18]">Dashboard</h1>
-                <p className="mt-1 text-sm">Team: {team.name}</p>
-            </main>
+            <Card className="w-full max-w-sm">
+                <CardHeader>
+                    <CardTitle>Dashboard</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
+                    <p>Team: {team.name}</p>
+                    <Button variant="link" render={<Link href="/monitors" />} className="self-start px-0">
+                        Monitors
+                    </Button>
+                </CardContent>
+            </Card>
         </div>
     );
 }
