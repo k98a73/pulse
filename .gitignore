@@ -45,3 +45,4 @@ go.work.sum
 /storage/database.sqlite*
 /storage/framework/sessions
 /storage/logs
+.playwright-mcp/
