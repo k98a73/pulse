@@ -9,6 +9,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/dashboard"
+	"app/handlers/monitors"
+	"app/handlers/pauses"
 	"app/handlers/sessions"
 	"app/handlers/teams"
 	"app/handlers/welcome"
@@ -26,6 +28,20 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/dashboard", dashboard.Show).Name("dashboard")
 		route.Get("/teams/{team}", teams.Show).Name("teams.show")
 		route.Post("/logout", sessions.Destroy)
+
+		route.Resource("monitors", routing.Resource{
+			Index:   monitors.Index,
+			Create:  monitors.Create,
+			Store:   monitors.Store,
+			Show:    monitors.Show,
+			Edit:    monitors.Edit,
+			Update:  monitors.Update,
+			Destroy: monitors.Destroy,
+		})
+		route.Prefix("/monitors/{monitor}").Name("monitors.").Singleton("pause", routing.Singleton{
+			Store:   pauses.Store,
+			Destroy: pauses.Destroy,
+		})
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

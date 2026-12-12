@@ -1,4 +1,4 @@
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 
 interface Props {
     team: {
@@ -25,6 +25,9 @@ export default function Dashboard({ team }: Props) {
             <main className="text-[#706f6c]">
                 <h1 className="text-lg font-medium text-[#1b1b18]">Dashboard</h1>
                 <p className="mt-1 text-sm">Team: {team.name}</p>
+                <Link href="/monitors" className="mt-3 inline-block text-sm underline">
+                    Monitors
+                </Link>
             </main>
         </div>
     );
