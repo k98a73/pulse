@@ -1,6 +1,13 @@
 package bootstrap
 
 import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/getsentry/sentry-go"
+	sentryslog "github.com/getsentry/sentry-go/slog"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -8,6 +15,7 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/log"
 	"go.laravel.com/web"
 
 	"app/commands"
@@ -51,8 +59,44 @@ func Options() laravel.Options {
 		Listeners: listeners.All,
 		Jobs:      jobs.All,
 
+		LogHandler: errorTracking,
+		Errors:     web.Errors{Report: reportError},
+
 		Services: laravel.BuildServices(services.New),
 	}
+}
+
+func errorTracking(next slog.Handler, env *config.Env) (slog.Handler, error) {
+	transport := sentry.NewHTTPSyncTransport()
+	transport.Timeout = 3 * time.Second
+
+	err := sentry.Init(sentry.ClientOptions{
+		Dsn:         env.String("SENTRY_DSN", ""),
+		Environment: env.String("APP_ENV", "production"),
+		Transport:   transport,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	errors := sentryslog.Option{
+		LogLevel: []slog.Level{slog.LevelError},
+	}.NewSentryHandler(context.Background())
+
+	return slog.NewMultiHandler(next, web.LogHandler(errors)), nil
+}
+
+func reportError(ctx context.Context, err error) {
+	sentry.WithScope(func(scope *sentry.Scope) {
+		if id := web.RequestID(ctx); id != "" {
+			scope.SetTag("request_id", id)
+		}
+		for _, attr := range log.Attrs(ctx) {
+			scope.SetTag(attr.Key, attr.Value.String())
+		}
+
+		sentry.CaptureException(err)
+	})
 }
 
 func share(r *web.Request) (inertia.Props, error) {
