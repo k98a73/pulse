@@ -78,7 +78,7 @@ multi-monitor interactions, the check engine (not yet implemented), real
 timestamps (`next_check_at` is modeled as set-or-NULL), more than two
 concurrent requests, and liveness ("a check eventually runs").
 
-**Sync commit:** the spec was last confirmed against code at `95c672a`
+**Sync commit:** the spec was last confirmed against code at `3f0de1f`
 (branch `ft/k98-62-monitor-crud-http`). If any covered file changed after
 that commit, diff it and re-confirm each `Apply` case before trusting a
 pass. Move the sync commit forward only after you have verified the spec
