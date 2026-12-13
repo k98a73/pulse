@@ -33,7 +33,7 @@
 - [ ] `npm run types:check`（フロントエンド変更時）
 - [ ] `npm run check`（フロントエンド変更時）
 - [ ] `verify-pulse`を実行
-- [ ] `verify-<作成後に変更>`を実行
+- [ ] `verify-monitor-pause`を実行
 - [ ] `maintain-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `maintain-formal-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `security-audit`を実行
