@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func dueMonitor(client *laraveltest.Client, target string, states ...func(*facto
 func runDueChecks(t *testing.T, client *laraveltest.Client) {
 	t.Helper()
 
-	if err := checks.RunDueChecks(client.Context()); err != nil {
+	if err := checks.RunDueChecksWithTransport(client.Context(), http.DefaultTransport); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -212,6 +213,31 @@ func TestRunDueChecksFailsWhenTheTargetIsUnreachable(t *testing.T) {
 	}
 	if check.Error == nil {
 		t.Error("expected an error message")
+	}
+}
+
+func TestRunDueChecksRejectsANonPublicTarget(t *testing.T) {
+	// Given: a due monitor whose stored target bypasses input validation and points at loopback.
+	client := tests.New(t)
+	server := serve(t, http.StatusOK, "ok")
+	monitor := dueMonitor(client, server.URL)
+
+	// When: the production sweep runs without the test transport.
+	if err := checks.RunDueChecks(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: the request is refused before connecting and recorded as a failed check.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 1 {
+		t.Fatalf("expected 1 check, got %d", len(found))
+	}
+	check := found[0]
+	if check.Ok {
+		t.Error("expected failed check")
+	}
+	if check.Error == nil || !strings.Contains(*check.Error, "public address") {
+		t.Errorf("expected non-public-address error, got %v", check.Error)
 	}
 }
 

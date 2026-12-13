@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 )
 
 func RunDueChecks(ctx context.Context) error {
+	return RunDueChecksWithTransport(ctx, publicHTTPTransport)
+}
+
+func RunDueChecksWithTransport(ctx context.Context, transport http.RoundTripper) error {
 	due, err := model.Query[models.Monitor]().
 		WhereEq("is_paused", false).
 		WhereLe("next_check_at", date.Now(ctx)).
@@ -27,17 +32,18 @@ func RunDueChecks(ctx context.Context) error {
 	}
 
 	_, err = task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (struct{}, error) {
-		return struct{}{}, run(ctx, monitor)
+		return struct{}{}, run(ctx, monitor, transport)
 	})
 
 	return err
 }
 
-func run(ctx context.Context, monitor models.Monitor) error {
+func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper) error {
 	started := time.Now()
 	checkedAt := date.Now(ctx)
 
 	res, requestErr := httpclient.Timeout(time.Duration(monitor.TimeoutSeconds)*time.Second).
+		Transport(transport).
 		Get(ctx, monitor.Target)
 
 	check := models.Check{
