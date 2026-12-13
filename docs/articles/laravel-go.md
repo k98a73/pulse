@@ -196,6 +196,33 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
 
+## schedule:run を sleep 60 ループで回すと分を取りこぼす
+
+本番コンテナで scheduler を `while true; do ./app schedule:run; sleep 60; done` で回していたところ、分境界からのドリフトで一部の分にタスクが実行されない可能性に気づいた。
+
+### 背景
+
+- Cloud Run 単一コンテナで serve / queue:work / schedule:run ループ / Reverb を同居させている
+- heartbeat 監視のために `EveryMinute()` のタスクを追加した
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. 固定 sleep では実行分が抜ける
+
+`schedule:run` は「現在の分に due のタスク」だけを実行する。ループは実行時間分ずつ後ろにドリフトするので、例えば 12:00:59 → 12:02:02 のように実行されると 12:01 分のタスクは一生実行されない。
+原因: Laravel PHP の cron は分境界で正確に起動される前提であり、`schedule:run` は取りこぼしの catch-up をしない(ドキュメント明記)
+解決: ループの sleep を `sleep $(( (60 - $(date +%s) % 60) % 60 + 1 ))` に変え、毎回分境界の直後に起動するようにした
+
+### 良かった点(任意)
+
+- Sentry 連携は logging.md / errors.md / tracing.md にコピペできる完成度の例があり、OTLP トレースは環境変数だけで有効化できた。beta でもこの領域は整っている
+- `EveryMinute()` のタスク登録や `s.Job(...)` のスケジュール dispatch は PHP 版とほぼ同じ感覚で書ける
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go を本番運用して分かった scheduler の落とし穴」
+- 「Laravel Go の observability まわりは意外とちゃんとしている」
+
 ## <トピック名(例: queue ワーカーがジョブを拾わない)>
 
 <何をやろうとしたかを1〜2行で>

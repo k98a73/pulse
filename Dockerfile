@@ -37,7 +37,8 @@ ENV SERVER_HOST=0.0.0.0 \
     REVERB_SERVER_PORT=8081 \
     APP_ENV=production \
     APP_DEBUG=false \
-    LOG_CHANNEL=stderr
+    LOG_CHANNEL=stderr \
+    LOG_FORMAT=json
 
 EXPOSE 8080
 ENTRYPOINT ["./docker-entrypoint.sh"]
