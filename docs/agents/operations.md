@@ -10,10 +10,12 @@ Read this when working on deployment, production configuration, CI, or repositor
 
 ## Deployment
 
-- Ships as a single resident Go binary (systemd / container / Laravel Cloud). **Cannot run on Cloudflare Workers.**
-- Scheduler: production cron `* * * * * ./app schedule:run` (automatic on Laravel Cloud).
-- Queue worker: run `./app queue:work` as a resident process.
-- Broadcasting requires Reverb: `laravel reverb:start` locally; managed Reverb on Laravel Cloud recommended for production.
+- Production runs as Cloud Run service `pulse` in `asia-northeast1`, using Supabase PostgreSQL. **Cannot run on Cloudflare Workers.**
+- One container runs the Web server, queue worker, scheduler, and startup migrations. Keep `--min-instances=1`, `--max-instances=1`, and `--no-cpu-throttling` unless the deployment architecture changes.
+- Pushes to `main` run the CI `deploy` job after the Go and frontend jobs pass. The job builds the Docker image, pushes it to Artifact Registry, deploys Cloud Run, and checks `https://pulse.k98a73.com/up`.
+- GitHub Actions authenticates with Workload Identity Federation. Do not add a long-lived service account key to GitHub secrets.
+- The `production` GitHub environment is restricted to `main` and stores the GCP project, region, Artifact Registry repository, deploy service account, runtime service account, and `APP_URL` as variables.
+- Broadcasting requires Reverb: `laravel reverb:start` locally. Production currently sets `BROADCAST_CONNECTION=log` and `REVERB_ENABLED=false`.
 
 ## GitHub repository settings
 

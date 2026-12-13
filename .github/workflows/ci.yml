@@ -92,3 +92,78 @@ jobs:
 
             - name: Build
               run: npm run build
+
+    deploy:
+        name: Deploy to Cloud Run
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        needs: [go, frontend]
+        runs-on: ubuntu-24.04
+        environment: production
+        timeout-minutes: 45
+        permissions:
+            contents: read
+            id-token: write
+        concurrency:
+            group: cloud-run-production
+            cancel-in-progress: false
+        env:
+            GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            GCP_REGION: ${{ vars.GCP_REGION }}
+            GCP_ARTIFACT_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+            GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+            GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+            CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+            APP_URL: ${{ vars.APP_URL }}
+            CLOUD_RUN_SERVICE: pulse
+        steps:
+            - uses: actions/checkout@v6.1.0
+              with:
+                  persist-credentials: false
+
+            - name: Build release image
+              run: |
+                  for name in GCP_PROJECT_ID GCP_REGION GCP_ARTIFACT_REPOSITORY \
+                      GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT \
+                      CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT APP_URL; do
+                      if [[ -z "${!name}" ]]; then
+                          echo "::error::Missing production Actions variable: $name"
+                          exit 1
+                      fi
+                  done
+                  registry="${GCP_REGION}-docker.pkg.dev"
+                  image="$registry/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPOSITORY/$CLOUD_RUN_SERVICE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+                  docker build --tag "$image" .
+                  printf 'REGISTRY=%s\nIMAGE=%s\n' "$registry" "$image" >> "$GITHUB_ENV"
+
+            - uses: google-github-actions/auth@v3.0.0
+              with:
+                  project_id: ${{ env.GCP_PROJECT_ID }}
+                  workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+            - uses: google-github-actions/setup-gcloud@v3.0.1
+
+            - name: Deploy and check health
+              run: |
+                  main=$(git ls-remote origin refs/heads/main)
+                  if [[ "${main%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+                      echo 'Skipping deploy because main has moved.'
+                      exit 0
+                  fi
+
+                  gcloud auth configure-docker "$REGISTRY" --quiet
+                  docker push "$IMAGE"
+
+                  gcloud run deploy "$CLOUD_RUN_SERVICE" \
+                      --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
+                      --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
+                      --port=8080 --no-invoker-iam-check \
+                      --update-secrets='APP_KEY=pulse-app-key:latest,DATABASE_URL=pulse-database-url:latest,/secrets/supabase-ca.crt=pulse-supabase-ca:latest' \
+                      --update-env-vars="APP_ENV=production,APP_DEBUG=false,APP_URL=$APP_URL,LOG_CHANNEL=stderr,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=database,DB_MAX_CONNECTIONS=3,BROADCAST_CONNECTION=log,REVERB_ENABLED=false" \
+                      --min-instances=1 --max-instances=1 --no-cpu-throttling \
+                      --quiet
+
+                  status=$(curl --silent --show-error --fail --retry 8 --retry-all-errors \
+                      --retry-max-time 120 --max-time 15 --output /dev/null --write-out '%{http_code}' "$APP_URL/up")
+                  printf 'Cloud Run /up returned HTTP %s\n' "$status"
+                  [[ "$status" == 200 ]]
