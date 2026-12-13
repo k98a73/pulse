@@ -18,29 +18,20 @@ every interleaving of two concurrent web requests:
   pauses (or resumes) a monitor and a concurrent monitor edit silently
   reverts it.
 
-## Expected result today (known finding)
+## Expected result today
 
-**PauseResumeSticks is EXPECTED TO FAIL.** This is a real bug in the
-current code, reported as a finding, not a modeling error:
+**Both invariants are expected to pass.** Pause and resume use targeted
+model-query updates that always write `is_paused` and `next_check_at` in one
+SQL statement. Monitor edit uses `model.Update` for the form columns, does not
+write `is_paused`, and computes `next_check_at` in the same SQL statement with
+a `CASE` expression over the row's current `is_paused` value.
 
-1. Request A `POST /monitors/{m}/pause` loads the row (`monitors.TeamMonitor`).
-2. Request B `POST /monitors/{m}` (update) loads the same row before A saves.
-3. A saves `is_paused=true, next_check_at=NULL` (`pauses.Store`).
-4. B saves its stale copy: `is_paused=false, next_check_at=now`
-   (`monitors.Update` → `model.Save` writes every column).
+Because no handler writes a stale in-memory copy of the row, a monitor edit
+cannot restore an old pause state, and a pause cannot be left with a non-null
+`next_check_at` by an edit that started before it.
 
-The pause is silently reverted. The symmetric trace (resume reverted by a
-stale update) also exists. Root cause: `TeamMonitor` + `model.Save` is a
-read-modify-write with no transaction or version check.
-
-**PausedMeansUnscheduled currently holds** — no existing handler can write
-`is_paused=true` together with `next_check_at<>NULL`. It exists to catch
-regressions (e.g. an update that schedules unconditionally, or a
-pause/resume that forgets a field).
-
-If your run shows different results than the above, either you fixed the
-bug (update this section and the sync commit) or the model no longer
-describes the code — see "Keeping it in sync".
+If either invariant fails, treat it as a real regression unless the model no
+longer describes the code — see "Keeping it in sync".
 
 ## How to run
 
@@ -58,16 +49,17 @@ the repo.
 ## Telling a real bug from a modeling error
 
 - `Begin(kind, s)` = the handler's `TeamMonitor`/`model.FromRoute` SELECT.
-- `Commit(s)` = the handler's `model.Save` UPDATE.
-- `req[s].local` = the handler's in-memory `models.Monitor`.
+- `Commit(s)` = the handler's targeted UPDATE statement.
+- The request record has no local row copy because the writes no longer use
+  the SELECTed pause or scheduling values.
 
 Each `Apply` case in the spec is annotated with the exact Go lines it
 mirrors. If a counterexample mentions a step that code cannot produce —
-e.g. `model.Save` turns out to write only changed columns, or a
-transaction is added around load+save — the model is stale, not the code.
-Replay the counterexample against `handlers/monitors/monitors.go` and
-`handlers/pauses/pauses.go` line by line; if it cannot happen, fix the
-model, never the property.
+e.g. a handler starts writing `is_paused` during a settings edit, or the
+`CASE` expression is replaced with the Go value loaded before validation —
+the model is stale, not the code. Replay the counterexample against
+`handlers/monitors/monitors.go` and `handlers/pauses/pauses.go` line by
+line; if it cannot happen, fix the model, never the property.
 
 ## Coverage record
 
@@ -76,10 +68,10 @@ Files and functions the model mirrors:
 | Spec piece | Code | File |
 |---|---|---|
 | `Init` | `monitors.Store` (create: unpaused, scheduled) | `handlers/monitors/monitors.go` |
-| `Apply("update")` | `monitors.Update` + `model.Save` | `handlers/monitors/monitors.go` |
-| `Apply("pause")` | `pauses.Store` | `handlers/pauses/pauses.go` |
-| `Apply("resume")` | `pauses.Destroy` | `handlers/pauses/pauses.go` |
-| Begin/Commit split | `TeamMonitor` SELECT → `model.Save` UPDATE | `handlers/monitors/monitors.go` |
+| `Apply("update")` | `monitors.Update` + `model.Update` with `CASE` | `handlers/monitors/monitors.go` |
+| `Apply("pause")` | `pauses.Store` + model-query `Update` | `handlers/pauses/pauses.go` |
+| `Apply("resume")` | `pauses.Destroy` + model-query `Update` | `handlers/pauses/pauses.go` |
+| Begin/Commit split | `TeamMonitor` SELECT → targeted UPDATE | `handlers/monitors/monitors.go` |
 
 Not covered (out of scope): `monitors.Destroy`/`Index`/`Show`/`Edit`,
 multi-monitor interactions, the check engine (not yet implemented), real
@@ -100,8 +92,7 @@ describes the code at the new commit.
 3. Re-run the check. Judge each invariant against the table in "Expected
    result today": a newly breaking invariant is either a real regression
    or a stale model — decide by replaying the trace in the Go code.
-4. If the race itself is fixed in code (e.g. save becomes conditional, or
-   load+save becomes atomic), collapse `Begin`/`Commit` accordingly and
-   expect `PauseResumeSticks` to start passing — then delete or rewrite
-   the "known finding" section.
+4. If the race semantics change again (for example, a handler starts using
+   values loaded before validation), collapse or expand `Begin`/`Commit`
+   accordingly and re-check both invariants.
 5. Update the sync commit.

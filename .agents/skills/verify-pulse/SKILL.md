@@ -82,7 +82,7 @@ Use the **Playwright MCP** tools. Take an ARIA snapshot (`browser_snapshot`) aft
 | `/monitors` | heading `Monitors`, link `New monitor`, per-row link `<name>`, buttons `Edit` / `Pause|Resume` / `Delete`, link `Back to dashboard` |
 | `/monitors/create` & `/{id}/edit` | textbox `Name`, textbox `Target URL`, spinbutton `Interval (s)`, `Timeout (s)`, `Expected status`, textbox `Keyword (optional)`, submit button, link `Cancel` |
 | `/{id}` show | heading `<name>`, badge `Active|Paused`, buttons `Edit` / `Pause|Resume` / `Delete`, link `Back to monitors` |
-| delete dialog | `AlertDialog` titled `Delete this monitor?` with buttons `Cancel` and `Delete` |
+| delete dialog | `AlertDialog` titled `Delete this monitor?` with buttons `Cancel` and `Delete forever` |
 
 `browser_fill_form` fields use keys `target` (the snapshot ref), `type`, `value`, plus `element`/`name` descriptions. Login flow that is known to work:
 

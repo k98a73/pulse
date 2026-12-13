@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"go.laravel.com/db"
@@ -115,6 +116,71 @@ func TestUsersCanEditAndUpdateTheirMonitor(t *testing.T) {
 		"name":   "Renamed monitor",
 		"target": "https://status.example.com",
 	})
+}
+
+func TestUsersCanRegisterAndUpdateAMonitorWithALongTargetURL(t *testing.T) {
+	// Given: a logged-in user and a valid target URL longer than 255 characters.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	target := "https://example.com/" + strings.Repeat("abcdefgh", 40)
+
+	// When: they register the monitor.
+	// Then: the whole URL is saved.
+	client.ActingAs(&user).
+		Post("/monitors", monitorForm(map[string]string{"target": target})).
+		AssertRedirectContains("/monitors/")
+
+	client.AssertDatabaseHas("monitors", db.Values{
+		"team_id": user.TeamID,
+		"target":  target,
+	})
+
+	monitor, err := model.Query[models.Monitor]().WhereEq("team_id", user.TeamID).First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	updatedTarget := target + "/edited"
+
+	// When: they edit the monitor with another long URL.
+	// Then: the whole updated URL is saved.
+	client.ActingAs(&user).
+		Put(client.Route("monitors.update", "monitor", &monitor), monitorForm(map[string]string{"target": updatedTarget})).
+		AssertRedirectToRoute("monitors.show", "monitor", &monitor)
+
+	client.AssertDatabaseHas("monitors", db.Values{
+		"id":     monitor.ID,
+		"target": updatedTarget,
+	})
+}
+
+func TestUpdatingAPausedMonitorKeepsItUnscheduled(t *testing.T) {
+	// Given: a logged-in user with a paused monitor.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	monitor := client.Create(factories.Monitor.For("team", *user.Team).State(factories.Paused))
+
+	// When: they update the monitor's settings.
+	// Then: the settings change without scheduling a check or resuming the monitor.
+	client.ActingAs(&user).
+		Put(client.Route("monitors.update", "monitor", &monitor), monitorForm(map[string]string{
+			"name":   "Paused monitor",
+			"target": "https://paused.example.com",
+		})).
+		AssertRedirectToRoute("monitors.show", "monitor", &monitor)
+
+	updated, err := model.Find[models.Monitor](client.Context(), monitor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Name != "Paused monitor" || updated.Target != "https://paused.example.com" {
+		t.Errorf("expected updated settings, got %+v", updated)
+	}
+	if !updated.IsPaused {
+		t.Error("expected monitor to remain paused")
+	}
+	if updated.NextCheckAt != nil {
+		t.Error("expected next_check_at to remain cleared while paused")
+	}
 }
 
 func TestUsersCanDeleteTheirMonitor(t *testing.T) {

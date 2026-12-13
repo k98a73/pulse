@@ -2,10 +2,12 @@ package pauses
 
 import (
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
 	"app/handlers/monitors"
+	"app/models"
 )
 
 func Store(r *web.Request) *web.Response {
@@ -14,10 +16,13 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	monitor.IsPaused = true
-	monitor.NextCheckAt = nil
-
-	if err := model.Save(r, &monitor); err != nil {
+	_, err = model.Query[models.Monitor]().
+		WhereEq("id", monitor.ID).
+		Update(r, db.Values{
+			"is_paused":     true,
+			"next_check_at": nil,
+		})
+	if err != nil {
 		return web.Fail(err)
 	}
 
@@ -30,11 +35,13 @@ func Destroy(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	now := date.Now(r)
-	monitor.IsPaused = false
-	monitor.NextCheckAt = &now
-
-	if err := model.Save(r, &monitor); err != nil {
+	_, err = model.Query[models.Monitor]().
+		WhereEq("id", monitor.ID).
+		Update(r, db.Values{
+			"is_paused":     false,
+			"next_check_at": date.Now(r),
+		})
+	if err != nil {
 		return web.Fail(err)
 	}
 

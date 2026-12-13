@@ -12,7 +12,7 @@ func createMonitorsTable(ctx context.Context) error {
 		table.ForeignID("team_id").Constrained().CascadeOnDelete()
 		table.String("name")
 		table.String("type")
-		table.String("target")
+		table.Text("target")
 		table.Integer("interval_seconds")
 		table.Integer("timeout_seconds")
 		table.Integer("expected_status")

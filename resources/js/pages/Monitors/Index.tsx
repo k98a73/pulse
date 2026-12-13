@@ -101,8 +101,9 @@ export default function Index({ monitors }: Props) {
                                                             variant="destructive"
                                                             value="confirm"
                                                             action={() => router.delete(`/monitors/${monitor.id}`)}
+                                                            data-agent-confirm={`Deletes the monitor ${monitor.name}`}
                                                         >
-                                                            Delete
+                                                            Delete forever
                                                         </AlertDialogCancel>
                                                     </AlertDialogFooter>
                                                 </AlertDialogContent>

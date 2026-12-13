@@ -3,12 +3,14 @@
 \* table. Every handler that touches the row does:
 \*
 \*   1. monitors.TeamMonitor / model.FromRoute -- SELECT the row (Begin here)
-\*   2. mutate the local models.Monitor value
-\*   3. model.Save -- UPDATE every column of the row (Commit here)
+\*   2. a targeted UPDATE of only the columns the handler writes (Commit here)
 \*
 \* The SELECT and the UPDATE are separate TLC steps because they are
 \* separate SQL statements in the Go code and another web request can
-\* commit in between.
+\* commit in between. The UPDATE does not use the selected row's pause or
+\* scheduling values: pause/resume write constant values, and monitor update
+\* computes next_check_at with a CASE expression over the row's current
+\* is_paused value.
 \*
 \* Modeled columns only:
 \*   row.paused    -- monitors.is_paused        (Monitor.IsPaused)
@@ -22,9 +24,8 @@ VARIABLES
   intendedPaused   \* is_paused written by the most recent pause/resume commit
 
 Slots == {1, 2}    \* two concurrent web requests is enough to expose the race
-\* idle request slot; same record shape as an in-flight request so TLC can
-\* compare values. kind = "idle" means the slot is free.
-Idle == [kind |-> "idle", local |-> [paused |-> FALSE, scheduled |-> FALSE]]
+\* idle request slot. kind = "idle" means the slot is free.
+Idle == [kind |-> "idle"]
 
 vars == <<row, req, intendedPaused>>
 
@@ -37,35 +38,34 @@ Init ==
 
 \* -----------------------------------------------------------------------
 \* Begin: the handler has loaded the row (monitors.TeamMonitor) but not yet
-\* saved. req[s].local is the handler's private copy of the row.
+\* written. The loaded pause and scheduling values do not influence the write.
 Begin(kind, s) ==
   /\ req[s].kind = "idle"
-  /\ req' = [req EXCEPT ![s] = [kind |-> kind, local |-> row]]
+  /\ req' = [req EXCEPT ![s] = [kind |-> kind]]
   /\ UNCHANGED <<row, intendedPaused>>
 
-\* What model.Save writes for each handler, applied to the handler's
-\* stale local copy.
-Apply(kind, local) ==
+\* What each handler writes, applied to the row as it is when the single
+\* UPDATE statement runs.
+Apply(kind, current) ==
   CASE kind = "update" ->
-         \* handlers/monitors/monitors.go Update:
-         \*   if !monitor.IsPaused { monitor.NextCheckAt = &now }
-         \* then model.Save writes every column, including the stale
-         \* IsPaused the handler loaded.
-         [paused    |-> local.paused,
-          scheduled |-> IF local.paused THEN local.scheduled ELSE TRUE]
+         \* handlers/monitors/monitors.go Update writes settings fields and:
+         \*   next_check_at = CASE WHEN is_paused THEN next_check_at ELSE now END
+         \* It does not write is_paused.
+         [paused    |-> current.paused,
+          scheduled |-> IF current.paused THEN current.scheduled ELSE TRUE]
     [] kind = "pause" ->
-         \* handlers/pauses/pauses.go Store:
-         \*   monitor.IsPaused = true;  monitor.NextCheckAt = nil
+         \* handlers/pauses/pauses.go Store uses a model query update to write only:
+         \*   is_paused = true, next_check_at = NULL
          [paused |-> TRUE, scheduled |-> FALSE]
     [] kind = "resume" ->
-         \* handlers/pauses/pauses.go Destroy:
-         \*   monitor.IsPaused = false; monitor.NextCheckAt = &now
+         \* handlers/pauses/pauses.go Destroy uses a model query update to write only:
+         \*   is_paused = false, next_check_at = now
          [paused |-> FALSE, scheduled |-> TRUE]
-    [] OTHER -> local
+    [] OTHER -> current
 
 Commit(s) ==
   /\ req[s].kind # "idle"
-  /\ row' = Apply(req[s].kind, req[s].local)
+  /\ row' = Apply(req[s].kind, row)
   /\ intendedPaused' =
        IF req[s].kind = "update" THEN intendedPaused ELSE row'.paused
   /\ req' = [req EXCEPT ![s] = Idle]
@@ -88,7 +88,7 @@ PausedMeansUnscheduled == row.paused => ~row.scheduled
 \* INVARIANT: a committed pause or resume is not silently reverted.
 \* intendedPaused records the is_paused value of the last committed
 \* pause/resume; while no newer transition has committed, the row must
-\* still show it. An Update that loaded the row before that transition
-\* commits its stale IsPaused and undoes it.
+\* still show it. Monitor updates do not write is_paused, so they cannot
+\* undo the transition.
 PauseResumeSticks == row.paused = intendedPaused
 =============================================================================

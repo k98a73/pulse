@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -103,19 +104,16 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	monitor.Name = form.Name
-	monitor.Target = form.Target
-	monitor.IntervalSeconds = form.IntervalSeconds
-	monitor.TimeoutSeconds = form.TimeoutSeconds
-	monitor.ExpectedStatus = form.ExpectedStatus
-	monitor.Keyword = form.Keyword
-
-	if !monitor.IsPaused {
-		now := date.Now(r)
-		monitor.NextCheckAt = &now
-	}
-
-	if err := model.Save(r, &monitor); err != nil {
+	now := date.Now(r)
+	if err := model.Update(r, &monitor, db.Values{
+		"name":             form.Name,
+		"target":           form.Target,
+		"interval_seconds": form.IntervalSeconds,
+		"timeout_seconds":  form.TimeoutSeconds,
+		"expected_status":  form.ExpectedStatus,
+		"keyword":          form.Keyword,
+		"next_check_at":    db.Raw("case when is_paused then next_check_at else ? end", now),
+	}); err != nil {
 		return web.Fail(err)
 	}
 

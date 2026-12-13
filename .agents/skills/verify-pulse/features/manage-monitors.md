@@ -32,13 +32,13 @@ Preconditions:
 - **Create.** Fill `Name`=`Verify monitor`, `Target URL`=`https://example.com`, then `browser_click` `Create monitor` → URL `/monitors/1`, heading `Verify monitor`, badge `Active`, rows show `https://example.com` · `60s` · `10s` · `200` · `—`.
 - **Confirm persistence.** Click `Back to monitors` → the list shows link `Verify monitor` and caption `https://example.com · every 60s`; `sqlite3 "$RUN_DIR/database.sqlite" "select name,target from monitors;"` shows the row.
 - **Edit.** Open `Verify monitor` → `Edit` → change `Name` to `Verify monitor v2`, submit `Update monitor` → show page heading reads `Verify monitor v2`.
-- **Delete.** Back on `/monitors`, `browser_click` button `Delete` on the row → dialog `Delete this monitor?` appears; `browser_click` its destructive `Delete` button → list returns and `Verify monitor v2` is gone.
+- **Delete.** Back on `/monitors`, `browser_click` button `Delete` on the row → dialog `Delete this monitor?` appears; `browser_click` its destructive `Delete forever` button → list returns and `Verify monitor v2` is gone.
 - **Proof.** Save ARIA snapshots + screenshots for: empty list, populated list, show page, edit-prefilled form, delete dialog, post-delete list — under `$EVIDENCE_DIR/monitors/`. Keep the sqlite `select` output as `monitors-row.txt`.
 
 ## Gotchas
 
 - The form's `Interval` minimum is 30 and `Timeout` must not exceed it — server validation catches this even if the browser doesn't.
-- The delete confirmation is an `AlertDialog` with **two** buttons named close to `Delete`/`Cancel`; the destructive confirm is the `Delete` button *inside* the dialog footer — re-snapshot while the dialog is open and click that ref, not the row's trigger.
+- The delete confirmation is an `AlertDialog` with **two** buttons named close to `Delete`/`Cancel`; the destructive confirm is the `Delete forever` button *inside* the dialog footer — re-snapshot while the dialog is open and click that ref, not the row's trigger.
 - Monitor IDs are per-database; `/monitors/1` assumes a fresh scratch DB — read the real URL after create instead of asserting the literal id.
 - `Keyword` is optional and renders as `—` on the show page when empty.
 - After delete, re-check `sqlite3` to prove the row is gone — the empty list alone also matches `list-empty`.
