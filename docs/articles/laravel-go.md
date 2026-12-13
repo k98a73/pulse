@@ -46,6 +46,156 @@ Laravel Go (`go.laravel.com`) 関連の作業記録。技術記事化のため�
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
 
+## Cloud Run + Supabase へのデプロイ前提を調べた記録
+
+Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloudflare で管理する独自ドメインを割り当てる準備として調べた記録。Cloud Run への試行で得た結果も含む。本番運用のデプロイはまだ行っていない。
+
+### 背景
+
+- go.laravel.com v0.3.0
+- Web サーバー、キューワーカー、スケジューラを1つのコンテナで動かす `Dockerfile` と `docker-entrypoint.sh` がある
+- Cloud Run は reverse proxy 経由でアプリへリクエストを転送する
+- DB は Supabase の PostgreSQL を使う。Supabase の Auth や Storage は使わない
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. trusted proxies を設定しないと `r.IP()` がプロキシの IP になる
+
+症状: Cloud Run のようなロードバランサー配下で `r.IP()` が利用者ではなくプロキシの IP になり、アプリが生成する URL も `http` 扱いになる。Pulse はログインのスロットリングに `r.IP()` を使うので、全利用者で同じキーを共有してしまう。
+原因: Laravel Go は Laravel Cloud 以外では `Proxies` を自動で `"*"` にしない。`middleware.md` と `deployment.md` では、`bootstrap/app.go` で明示する案内になっている。
+解決: `bootstrap/app.go` の `Middleware` の先頭に `m.Proxies = []string{"*"}` を入れる方針にした。v0.3.0 の `"*"` は、X-Forwarded-For の全要素を信用する設定ではなく、直接アプリを呼んだプロキシだけを信頼する設定。
+
+#### 2. `APP_URL` と `TrustHosts` の関係で `run.app` が `400` になる
+
+症状: 独自ドメインを `APP_URL` にすると、Cloud Run が自動で用意する `run.app` の URL へのアクセスは `400` になる。
+原因: production では `TrustHosts` が `APP_URL` のホストとそのサブドメインだけを許可する。
+解決: 独自ドメインが最初から決まっているなら、初回デプロイの環境変数に `APP_URL=https://<app-domain>` を入れる。`run.app` で `400` になるのは異常ではないと手順に書く。環境変数は `--set-env-vars` ではなく `--update-env-vars` を使う。`set` は既存の環境変数を消すので、後から更新した値が再デプロイで消える。
+
+#### 3. Supabase の Transaction pooler では prepared statement が使えない
+
+症状: Supabase の接続方法には Direct connection、Session pooler、Transaction pooler がある。Transaction pooler(port 6543)は、shared pooler では prepared statement を使えない。
+原因: Laravel Go の PostgreSQL driver は pgx / database/sql 経由で接続する。pgx は prepared statement を使うことがある。Supabase も transaction mode の制限として案内している。
+解決: IPv4 でそのままつながり、prepared statement も使える Session pooler(port 5432)を使う。Direct connection は通常 IPv6 が必要で、IPv4 add-on は有料プランの追加機能。Cloud Run でも Direct VPC egress の dual-stack を設計すれば IPv6 を使えるが、初心者向けの最小構成ではない。Supabase は migration に Direct connection を推奨しているが、Prisma の案内では session mode も migration 用に使える。今回の手順でも Session pooler に寄せたが、実デプロイでの確認はまだ。
+
+#### 4. Supabase の証明書は OS の CA bundle では検証できない
+
+症状: `sslmode=require` だけでは、pgx は暗号化するがサーバー証明書を検証しない。かといって `sslrootcert=system` を付けても、Supabase の CA は OS の公開 CA bundle に入っていないので検証できない。
+原因: Supabase の PostgreSQL 証明書は `Supabase Root 2021 CA` という Supabase 独自の root で署名されている。ダウンロードした `prod-ca-2021.crt` を `openssl x509` で見ると subject / issuer が同じ root だった。
+解決: Supabase Dashboard から CA 証明書を取得し、`sslmode=verify-full&sslrootcert=<path>` を付ける。Cloud Run では CA 証明書を Secret Manager に入れ、`--update-secrets=/secrets/supabase-ca.crt=<secret>:latest` でファイルとして mount する。pgx は URL query の `sslrootcert` に `/` を含む絶対パスを書けることを小さな Go コードで確認した。ParseConfig の時点でファイルを読むので、Cloud Run 用とローカル用でパスが違う接続文字列が必要。
+
+#### 5. migration には2本以上の DB connection が必要
+
+症状: `DB_MAX_CONNECTIONS=1` では migration が動かない。
+原因: Laravel Go の migrator は migration lock 用と実行用に2本以上必要で、不足時は明示的なエラーになる。
+解決: 初期値は10だが、今回は Web・queue worker・scheduler が別プロセスで同じコンテナに入るため `DB_MAX_CONNECTIONS=3` に抑える方針にした。1インスタンス構成でも、プロセスごとに pool ができる点に注意が必要。
+
+#### 6. `schedule:run` を1分間隔の shell loop で回すと sub-minute task に向かない
+
+症状: `docker-entrypoint.sh` は `schedule:run; sleep 60` を繰り返す。sub-minute task を使うと `schedule:run` がその分の残りの時間まで動くため、次の分の起動を逃す可能性がある。
+原因: `scheduling.md` では、sub-minute task が due の間、`schedule:run` はその分の終わりまで動き続けるとある。cron が毎分起動する前提の仕組み。
+解決: 秒単位の監視を実装する前に、スケジューラの起動方法を別途設計する。初期構成では loop のまま小さく動かす。
+
+#### 7. Cloudflare を前に置くと trusted proxies が難しくなる
+
+症状: Cloudflare の proxy を有効にすると、リクエストは Cloudflare → Cloud Run の proxy → アプリという経路になる。`"*"` は直接の呼び出し元だけを信頼するので、利用者 IP ではなく Cloudflare の IP が残る可能性がある。
+原因: Laravel Go のドキュメントにも、CDN を含む複数 proxy では `"*"` が CDN のアドレスを返すとある。
+解決: 初期構成では Cloudflare を DNS only(gray cloud)にする。Cloudflare proxy を使うなら、信頼する proxy 群を別途設計する。Cloud Run domain mapping の certificate 発行では、Cloudflare の Always use HTTPS が検証を妨げる場合があると Google も案内している。
+
+#### 8. `key:generate` でも起動時に `DATABASE_URL` が読まれる
+
+症状: Cloud Run 用の `DATABASE_URL` を export したあとに `go run . key:generate --show` を実行すると、ローカルにない `/secrets/supabase-ca.crt` を pgx が読もうとして失敗する。
+原因: CLI command の実行でもアプリ起動時に DB 設定を parse する。pgx は ParseConfig の時点で `sslrootcert` のファイルを読む。
+解決: key 生成だけなら、そのコマンドに限って `DATABASE_URL='sqlite:storage/database.sqlite'` を渡す。production の `DATABASE_URL` 変数自体は残る。
+
+#### 9. DB ホスト名を間違えると Cloud Run は port timeout だけを報告する
+
+症状: Cloud Run deploy は `container failed to start and listen on the port` で失敗するが、実際のログには `hostname resolving error ... no such host` が出ていた。
+原因: `docker-entrypoint.sh` は `serve` の前に `migrate --force` を実行する。Supabase の接続文字列から host を切り出すとき、パスワードのような別の値を `SUPABASE_POOLER_HOST` に入れると、migration の時点で DNS 解決に失敗して `serve` まで到達しない。
+解決: `SUPABASE_POOLER_HOST` には `...pooler.supabase.com` で終わるホスト名だけを入れ、ユーザー名・パスワード・ポート番号は含めない。Secret Manager に入れた `DATABASE_URL` を更新したあと、新しい revision をデプロイする。
+
+#### 10. Secret 更新前の環境変数ミスはログの内容で切り分ける
+
+症状: 同じ `container failed to start` でも、1回目は `no such host`、2回目は `password authentication failed` だった。host を直したあとは、DB まで到達できて認証だけが失敗している状態。
+原因: Secret Manager の `DATABASE_URL` には shell の `DB_PASSWORD` を埋め込んでいる。`DB_PASSWORD` が空・古い・未エンコードのままだと、Secret を作り直すまで revision は同じ認証失敗を繰り返す。
+解決: `DB_PASSWORD` を Supabase の Database password に合わせ、`DATABASE_URL` と `LOCAL_DATABASE_URL` を作り直す。`gcloud secrets versions add` で `pulse-database-url` に新しい version を追加し、再デプロイする。`postgres.<project-ref>` と pooler host が正しいかも合わせて確認する。
+
+### 良かった点(任意)
+
+- `deployment.md` に trusted proxies、マイグレーション、キューワーカー、スケジューラの本番要件がまとまっている
+- `middleware.md` の trusted proxies の説明が具体的で、`"*"` の意味もソースとテストで裏取りできた
+- pgx v5.12.0 は URL query の `sslrootcert` を読み、CA ファイルの有無まで ParseConfig 時点で確かめる。小さな Go コードで挙動を確認しやすかった
+
+### 後片付け
+
+- `m.Proxies` は `bootstrap/app.go` に追加済み。Cloudflare proxy を使う構成では、信頼する proxy 群を再設計する
+- Cloud Run domain mapping は preview で、Google は production に推奨していない。`asia-northeast1` は custom domain の高遅延が出やすい既知の問題にも挙がっている。小さく試す用途と本番運用を分けて考える
+- Cloud Run domain mapping では wildcard certificate を使えない。公開ステータスページをテナント別サブドメインにする設計とは、将来衝突する可能性がある
+- `gcloud domains verify` は Search Console を開くだけなので、Site Verification API を有効にする必要はない。`gcloud domains list-user-verified` は App Engine API か Cloud Run API を使う。Cloud Run API を有効にする手順なら追加の API は要らない
+- `team:create` / `user:create` はあるが、`team:delete` / `user:delete` はない。初期データを試行錯誤するなら削除コマンドか admin UI が欲しくなる
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go を Cloud Run に置くときに必要な本番設定」
+- 「Laravel Go + Supabase の接続文字列は、pooler と TLS を先に決める」
+- 「Laravel Cloud 前提の初期値と、自分で運用するときの差」
+
+### 掲載時の注意
+
+- メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
+- コマンド出力を貼る場合はプレースホルダに置き換える
+
+
+## model.Save の全列更新で並行した変更が失われる
+
+モニターの編集と一時停止・再開が同時に走ると、先に保存された変更が消える指摘をレビューで受けた。原因と直し方を記録する。
+
+### 背景
+
+- go.laravel.com v0.3.0
+- モニター編集、一時停止、再開は、どれも `TeamMonitor` で行を読んでから `model.Save` で保存していた
+- `model.Save` は `id` と `created_at` を除く全列を書き戻す
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. 読み込んだ行のコピーを全列で書き戻すと、別リクエストの保存を古い値に戻す
+
+症状: 編集と一時停止が近いタイミングで実行されると、両方とも成功に見えるのに、片方の変更だけが残る。
+原因: 両方の handler が、更新前に読んだ `models.Monitor` をもとに `model.Save` していた。先に別リクエストが保存しても、後から実行される `model.Save` が自分が変更していない列まで古い値で上書きする。
+解決: 必要な列だけを更新する。モニター編集は `model.Update` でフォームの列だけを書き、`next_check_at` は `CASE WHEN is_paused THEN next_check_at ELSE ? END` で、更新時点の DB 上の `is_paused` を見て決める。`is_paused` 自体は編集で書かない。一時停止と再開は `is_paused` と `next_check_at` の2列を `model.Query[models.Monitor]().Update` で書く。
+
+#### 2. Laravel PHP の感覚で `save` を使うと、書く列の範囲を読み違えやすい
+
+症状: handler の中では数項目だけを代入していても、実際の UPDATE は全列になる。
+原因: Laravel Go の `model.Save` は、モデルで変更した列だけを選ぶのではなく、主キーと作成日時を除く全列を書く。一部分だけを書く API は `model.Update` で、こちらは `updated_at` も更新し、指定列を読み戻す。
+解決: 並行して更新されうる行では、先に `model.Update` で書く列を明示できないかを考える。SQL の現在値を使う必要がある列は `db.Raw` を使い、読み込んだ Go の値に依存しないようにする。
+
+#### 3. `model.Update` は手元のモデルと同じ値を書き込まない
+
+症状: 一時停止や再開を `model.Update` に変えただけでは、同じ状態への重複した操作と並行した逆向きの操作が重なったときに、必要な列が書かれないことがある。
+原因: `model.Update` は指定した値を手元のモデルの現在値と比較し、変わらない列を UPDATE から外す。手元のモデルが古いと、DB の現在値では必要な列でも省略される。`db.Raw` を渡した列は必ず書かれる。
+解決: 一時停止・再開のように、実行時点の DB に対して必ず状態を書きたい操作は、単一モデルの `model.Update` ではなく `model.Query[models.Monitor]().Update` を使う。query の `Update` は手元のモデルと比較せず、指定した列を1本の UPDATE で書き、`updated_at` も更新する。
+
+### 良かった点(任意)
+
+- `model.Update` に「指定した列だけを書き、`updated_at` を更新し、値を読み戻す」用途が明確に用意されている
+- `db.Raw` を `model.Update` の値に渡せるので、列の現在値を使う式を1本の UPDATE に書ける
+- query の `Update` は複数行だけでなく1行の状態遷移にも使え、フレームワークが `updated_at` を面倒見てくれる
+
+### 後片付け
+
+- TLA+ の `MonitorPause.tla` も全列保存のモデルだったため、部分更新のモデルへ合わせて直した
+- PostgreSQL では長い URL を `varchar(255)` に入れられないことも分かったため、`target` は `Text` 列にした
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go の model.Save は全列更新。並行更新では model.Update を検討する」
+- 「読み込んだ値と DB の現在値、どちらを UPDATE に使うべきか」
+
+### 掲載時の注意
+
+- メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
+- コマンド出力を貼る場合はプレースホルダに置き換える
+
 ## schedule:run を sleep 60 ループで回すと分を取りこぼす
 
 本番コンテナで scheduler を `while true; do ./app schedule:run; sleep 60; done` で回していたところ、分境界からのドリフトで一部の分にタスクが実行されない可能性に気づいた。

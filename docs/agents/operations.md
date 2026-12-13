@@ -33,4 +33,3 @@ Production runs on Cloud Run (service `pulse`, project `pulse-517508`, asia-nort
 - **External watchdog**: UptimeRobot (free) watches `/up` independently of GCP so a GCP-wide outage or project misconfiguration still pages us.
 
 Silent failure modes this covers: web down (uptime check), scheduler loop dead (scheduler heartbeat goes silent), queue worker dead (queue heartbeat goes silent), exceptions (Sentry), infra 5xx and memory pressure (Cloud Run alerts).
-

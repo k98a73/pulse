@@ -12,7 +12,7 @@ const docs = 'https://laravel.com/go/docs';
 export default function Welcome({ laravelVersion }: Props) {
     return (
         <>
-            <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-white text-[#706f6c]">
+            <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-gray-900 text-gray-100">
                 <Terrain />
 
                 <footer className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-4">
@@ -25,7 +25,7 @@ export default function Welcome({ laravelVersion }: Props) {
                     <a
                         href={docs}
                         target="_blank"
-                        className="font-medium text-zinc-450 underline decoration-zinc-500/30 underline-offset-4 transition hover:decoration-zinc-500 text-[11px]"
+                        className="font-medium text-gray-400 underline decoration-gray-500/30 underline-offset-4 transition hover:decoration-gray-300 text-[11px]"
                     >
                         Documentation
                     </a>
