@@ -93,7 +93,7 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 症状: `docker-entrypoint.sh` は `schedule:run; sleep 60` を繰り返す。sub-minute task を使うと `schedule:run` がその分の残りの時間まで動くため、次の分の起動を逃す可能性がある。
 原因: `scheduling.md` では、sub-minute task が due の間、`schedule:run` はその分の終わりまで動き続けるとある。cron が毎分起動する前提の仕組み。
-解決: 秒単位の監視を実装する前に、スケジューラの起動方法を別途設計する。初期構成では loop のまま小さく動かす。
+解決: uptime check engine の導入時に `schedule:work` へ変えた。`schedule:work` は次の分の run を前の run と並行して始めるので、sub-minute task が前の分いっぱいまで動いても次の分を逃さない。
 
 #### 7. Cloudflare を前に置くと trusted proxies が難しくなる
 
@@ -196,7 +196,7 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
 
-## schedule:run を sleep 60 ループで回すと分を取りこぼす
+## schedule:run を shell loop で回すときのずれと sub-minute task
 
 本番コンテナで scheduler を `while true; do ./app schedule:run; sleep 60; done` で回していたところ、分境界からのドリフトで一部の分にタスクが実行されない可能性に気づいた。
 
@@ -211,7 +211,13 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 `schedule:run` は「現在の分に due のタスク」だけを実行する。ループは実行時間分ずつ後ろにドリフトするので、例えば 12:00:59 → 12:02:02 のように実行されると 12:01 分のタスクは一生実行されない。
 原因: Laravel PHP の cron は分境界で正確に起動される前提であり、`schedule:run` は取りこぼしの catch-up をしない(ドキュメント明記)
-解決: ループの sleep を `sleep $(( (60 - $(date +%s) % 60) % 60 + 1 ))` に変え、毎回分境界の直後に起動するようにした
+解決: 当時はループの sleep を `sleep $(( (60 - $(date +%s) % 60) % 60 + 1 ))` に変え、毎回分境界の直後に起動するようにした
+
+#### 2. sub-minute task があると分をまたいで次の実行が遅れる
+
+症状: `EveryTenSeconds()` のタスクを追加すると、`schedule:run` は起動した分の残り時間ずっと動き続ける。最後の repeat が次の分に食い込むと、shell loop はその分の起動機会を逃し、さらに次の分境界まで待つ。
+原因: sub-minute task の repeat は `schedule:run` の中で処理される。外側の loop はそのプロセスが終わるまで次の分を起動できない。
+解決: 本番コンテナでは shell loop をやめ、`./app schedule:work &` にした。`schedule:work` は次の分の run を前の run の終了を待たずに開始する。sub-minute task は短く保ち、長い処理は queued job に分ける前提は変わらない。
 
 ### 良かった点(任意)
 
@@ -222,6 +228,44 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 - 「Laravel Go を本番運用して分かった scheduler の落とし穴」
 - 「Laravel Go の observability まわりは意外とちゃんとしている」
+
+## check engine が内部ネットワークへ接続しないようにする
+
+ユーザーが登録した URL をバックグラウンドで取得する uptime check engine で、DNS 再解決と redirect から内部ネットワークへ接続しないようにした記録。
+
+### 背景
+
+- go.laravel.com v0.3.0、Pulse の uptime check engine (K98-63) を実装
+- Monitor 登録時の validation は、ホスト名や IP リテラルが公開 URL に見えるかだけを見る。DNS 解決結果と redirect 先はそこでは確定しない
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. 入力時の公開 URL 判定だけでは SSRF を止められない
+
+症状: 登録時は公開ホストに見えても、後から DNS が private address を返すことがある。redirect 先に private address を指定されることもある。
+原因: validation は文字列としてのホストを見るだけで、実際に接続する IP を決めていない。HTTP client が接続のたびに DNS を解決すると、検証した答えと接続先がずれる。
+解決: `httpclient.Transport` に独自の `http.RoundTripper` を渡した。transport は proxy を使わず、IP リテラルなら公開アドレスかを確認し、ホスト名なら DNS 結果をすべて確認してから、その公開 IP へ直接 dial する。redirect 後の接続にも同じ transport が使われるので、同じ判定が行われる。
+
+#### 2. loopback を使う `httptest.Server` のテストと両立しない
+
+症状: production 用の transport は `httptest.Server` の loopback address も正しく拒否する。チケットの受け入れ条件にある engine 直接テストが、そのままでは成立しない。
+原因: テスト用サーバーは loopback で動くが、production で止めたい接続も loopback への接続だった。
+解決: engine は transport を差し替えられるようにし、httptest を使う挙動テストでは `http.DefaultTransport` を渡す。production 経路では strict な transport を使い、loopback の Monitor が DB に直接入っていても失敗として記録されることを別テストで確認した。
+
+#### 3. 応答 body を全部読むとメモリを使い切れる
+
+症状: `httpclient` は非 streaming では応答 body を `io.ReadAll` で読む。悪意ある target が大きな body を返すと、timeout 内でもメモリを大きく使う。
+原因: body サイズの上限が client 側になかった。
+解決: transport で response body を包み、1 MiB を超えたら読み込みエラーにした。上限ちょうどの body は成功し、1 byte でも超えると失敗することを小さなテストで確認した。
+
+### 記事化するときの切り口候補
+
+- 「ユーザー指定 URL をバックグラウンドで取得するときの SSRF 対策」
+- 「Go の http.Transport で DNS 検証と接続先固定を両立させる」
+
+### 掲載時の注意
+
+- 接続先の制御はアプリの要件によって変わる。公開 URL だけを監視するサービスの設計として書き、万能な HTTP client 設計のように書かない
 
 ## feature test のカバレッジが 0% になる
 

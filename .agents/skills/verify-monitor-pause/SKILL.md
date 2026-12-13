@@ -74,12 +74,16 @@ Files and functions the model mirrors:
 | Begin/Commit split | `TeamMonitor` SELECT → targeted UPDATE | `handlers/monitors/monitors.go` |
 
 Not covered (out of scope): `monitors.Destroy`/`Index`/`Show`/`Edit`,
-multi-monitor interactions, the check engine (not yet implemented), real
-timestamps (`next_check_at` is modeled as set-or-NULL), more than two
-concurrent requests, and liveness ("a check eventually runs").
+multi-monitor interactions, real timestamps (`next_check_at` is modeled as
+set-or-NULL), more than two concurrent requests, and liveness ("a check
+eventually runs"). The check engine's conditional schedule update is also
+outside this web-request model; its pause and newer-schedule races are covered
+directly in `tests/feature/checks_test.go`. Extend this model if those engine
+semantics change or if the web handlers start sharing more scheduling state
+with it.
 
-**Sync commit:** the spec was last confirmed against code at `3f0de1f`
-(branch `ft/k98-62-monitor-crud-http`). If any covered file changed after
+**Sync commit:** the spec was last confirmed against code at `f0497a8`
+(branch `ft/k98-63-check-engine`). If any covered file changed after
 that commit, diff it and re-confirm each `Apply` case before trusting a
 pass. Move the sync commit forward only after you have verified the spec
 describes the code at the new commit.
