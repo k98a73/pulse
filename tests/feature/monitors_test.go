@@ -276,6 +276,51 @@ func TestMonitorValidationRejectsBadInput(t *testing.T) {
 	client.AssertDatabaseCount("monitors", 0)
 }
 
+func TestMonitorValidationRejectsNonPublicTargets(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	for _, target := range []string{
+		"http://127.0.0.1",
+		"http://10.0.0.1",
+		"http://172.16.0.1",
+		"http://192.168.1.1",
+		"http://169.254.169.254",
+		"http://192.0.2.1",
+		"http://[::1]",
+		"http://[fc00::1]",
+		"http://[fe80::1]",
+		"http://[::ffff:127.0.0.1]",
+		"http://localhost",
+		"http://service.localhost",
+		"http://service.local",
+		"http://intranet",
+		"http://example.test",
+		"https://user:password@example.com",
+	} {
+		// When: they submit a target that is not a public URL.
+		// Then: the target reports a validation error.
+		client.ActingAs(&user).From("/monitors/create").
+			Post("/monitors", monitorForm(map[string]string{"target": target})).
+			AssertRedirectBack().
+			AssertInvalid("target")
+	}
+
+	client.AssertDatabaseCount("monitors", 0)
+
+	// When: they submit public IP literals.
+	// Then: the monitor is saved.
+	client.ActingAs(&user).
+		Post("/monitors", monitorForm(map[string]string{"target": "https://8.8.8.8"})).
+		AssertRedirectContains("/monitors/")
+	client.ActingAs(&user).
+		Post("/monitors", monitorForm(map[string]string{"target": "https://[2606:4700:4700::1111]"})).
+		AssertRedirectContains("/monitors/")
+
+	client.AssertDatabaseCount("monitors", 2)
+}
+
 func TestMonitorUpdateValidationRejectsBadInput(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)

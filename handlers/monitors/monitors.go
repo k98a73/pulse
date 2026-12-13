@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/rules"
 )
 
 type MonitorForm struct {
@@ -26,7 +27,7 @@ type MonitorForm struct {
 func (f *MonitorForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Target, rule.Required, rule.URL),
+		rule.Field(&f.Target, rule.Required, rule.URL, rules.PublicURL{}),
 		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30)),
 		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(f.IntervalSeconds)),
 		rule.Field(&f.ExpectedStatus, rule.Required, rule.Between(100, 599)),
