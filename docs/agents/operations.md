@@ -26,7 +26,7 @@ Read this when working on deployment, production configuration, CI, or repositor
 
 ## Production monitoring
 
-Production runs on Cloud Run (service `pulse`, project `pulse-517508`, asia-northeast1) as a single container: `serve` + `queue:work` + minute-aligned `schedule:run` loop + Reverb (see `docker-entrypoint.sh`). Monitoring layers:
+Production runs on Cloud Run (service `pulse`, project `pulse-517508`, asia-northeast1) as a single container: `serve` + `queue:work` + `schedule:work` + Reverb (see `docker-entrypoint.sh`). Monitoring layers:
 
 - **Uptime check**: Cloud Monitoring uptime check `pulse-up` probes `https://pulse.k98a73.com/up` every 60s from USA/EUROPE/ASIA_PACIFIC (5 checker locations, ~216k executions/month, within the 1M free allotment). Alert policy "Pulse /up uptime check failing" fires when 2+ regions fail for 3 minutes. UptimeRobot watches the `run.app` URL independently, so a domain/Cloudflare failure can be told apart from an app failure.
 - **Cloud Run alerts**: "Pulse 5xx responses spiking" (>5 5xx in 5 minutes) and "Pulse memory utilization high" (median >85% for 5 minutes), both notifying the `delpiero8731@gmail.com` email channel.
