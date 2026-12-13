@@ -1,0 +1,80 @@
+package checks
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/httpclient"
+	"go.laravel.com/model"
+	"go.laravel.com/task"
+
+	"app/models"
+)
+
+func RunDueChecks(ctx context.Context) error {
+	due, err := model.Query[models.Monitor]().
+		WhereEq("is_paused", false).
+		WhereLe("next_check_at", date.Now(ctx)).
+		OrderBy("next_check_at").
+		OrderBy("id").
+		Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (struct{}, error) {
+		return struct{}{}, run(ctx, monitor)
+	})
+
+	return err
+}
+
+func run(ctx context.Context, monitor models.Monitor) error {
+	started := time.Now()
+	checkedAt := date.Now(ctx)
+
+	res, requestErr := httpclient.Timeout(time.Duration(monitor.TimeoutSeconds)*time.Second).
+		Get(ctx, monitor.Target)
+
+	check := models.Check{
+		MonitorID: monitor.ID,
+		CheckedAt: checkedAt,
+		LatencyMS: time.Since(started).Milliseconds(),
+	}
+	switch {
+	case requestErr != nil:
+		check.Error = new(requestErr.Error())
+	case int64(res.Status) != monitor.ExpectedStatus:
+		check.StatusCode = new(int64(res.Status))
+		check.Error = new(fmt.Sprintf("expected status %d, got %d", monitor.ExpectedStatus, res.Status))
+	case monitor.Keyword != nil && *monitor.Keyword != "" && !strings.Contains(res.Text(), *monitor.Keyword):
+		check.StatusCode = new(int64(res.Status))
+		check.Error = new(fmt.Sprintf("keyword %q missing from response", *monitor.Keyword))
+	default:
+		check.Ok = true
+		check.StatusCode = new(int64(res.Status))
+	}
+
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &check); err != nil {
+			return err
+		}
+
+		return advanceSchedule(ctx, monitor)
+	})
+}
+
+func advanceSchedule(ctx context.Context, monitor models.Monitor) error {
+	nextCheckAt := date.Now(ctx).Add(time.Duration(monitor.IntervalSeconds) * time.Second)
+	_, err := model.Query[models.Monitor]().
+		WhereEq("id", monitor.ID).
+		WhereEq("is_paused", false).
+		WhereEq("next_check_at", *monitor.NextCheckAt).
+		Update(ctx, db.Values{"next_check_at": nextCheckAt})
+
+	return err
+}
