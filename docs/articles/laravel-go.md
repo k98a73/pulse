@@ -223,6 +223,31 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 - 「Laravel Go を本番運用して分かった scheduler の落とし穴」
 - 「Laravel Go の observability まわりは意外とちゃんとしている」
 
+## feature test のカバレッジが 0% になる
+
+Laravel Go アプリの feature test でカバレッジを取ったとき、`go test -coverprofile=cover.out ./...` では対象パッケージのカバレッジが 0% になった記録。
+
+### 背景
+
+- go.laravel.com v0.3.0、Pulse の uptime check engine (K98-63) を実装
+- feature test は `app/tests/feature` にあり、テスト対象の `app/checks` や `app/handlers` とは別パッケージになっている
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. テストが通っても対象パッケージは 0% のまま
+
+症状: `go test -coverprofile=cover.out ./...` は成功するが、`go tool cover -func=cover.out` では `app/checks` や `app/handlers` が 0% になる。
+原因: Go の coverage は、既定ではテストを実行したパッケージ自身だけを対象にする。feature test が別パッケージから呼び出したコードは集計されない。
+解決: `go test -coverpkg=./... -coverprofile=cover.out ./...` のように `-coverpkg` を付ける。Pulse では total が 81.2%、`app/checks` の主要関数が 83.3〜100% になった。
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go の feature test でカバレッジを取るときは `-coverpkg` が必要」
+
+### 掲載時の注意
+
+- カバレッジの数値は対象コミット時点の値として扱い、最新値のように書かない
+
 ## <トピック名(例: queue ワーカーがジョブを拾わない)>
 
 <何をやろうとしたかを1〜2行で>
