@@ -4,13 +4,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import type { Check } from '@/types/check';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
     monitor: Monitor;
+    checks: Check[];
 }
 
-export default function Show({ monitor }: Props) {
+export default function Show({ monitor, checks }: Props) {
     const rows: [string, string][] = [
         ['Target', monitor.target],
         ['Interval', `${monitor.interval_seconds}s`],
@@ -59,6 +61,35 @@ export default function Show({ monitor }: Props) {
                             <span className="text-muted-foreground">Status</span>
                             <span>{monitor.is_paused ? 'Paused' : 'Active'}</span>
                         </div>
+                    </CardContent>
+                </Card>
+
+                <h2 className="mt-6 mb-2 text-sm font-medium text-muted-foreground">Recent checks</h2>
+                <Card>
+                    <CardContent>
+                        {checks.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No checks yet.</p>
+                        ) : (
+                            <ul className="flex flex-col gap-3">
+                                {checks.map((check) => (
+                                    <li key={check.id} className="flex flex-col gap-1 text-sm">
+                                        <div className="flex items-center justify-between gap-4">
+                                            <div className="flex items-center gap-2">
+                                                <Badge variant={check.ok ? 'default' : 'destructive'}>
+                                                    {check.ok ? 'OK' : 'Failed'}
+                                                </Badge>
+                                                <span>{check.status_code ?? '—'}</span>
+                                                <span className="text-muted-foreground">{check.latency_ms}ms</span>
+                                            </div>
+                                            <span className="text-muted-foreground">
+                                                {new Date(check.checked_at).toLocaleString()}
+                                            </span>
+                                        </div>
+                                        {check.error && <p className="text-destructive">{check.error}</p>}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </CardContent>
                 </Card>
 

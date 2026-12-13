@@ -82,7 +82,17 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor})
+	checks, err := model.Query[models.Check]().
+		WhereEq("monitor_id", monitor.ID).
+		Latest("checked_at").
+		OrderByDesc("id").
+		Limit(10).
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor, "checks": checks})
 }
 
 func Edit(r *web.Request) *web.Response {
