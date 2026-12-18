@@ -12,6 +12,7 @@ Read this when working on deployment, production configuration, CI, or repositor
 
 - Production runs as Cloud Run service `pulse` in `asia-northeast1`, using Supabase PostgreSQL. **Cannot run on Cloudflare Workers.**
 - One container runs the Web server, queue worker, scheduler, and startup migrations. Keep `--min-instances=1`, `--max-instances=1`, and `--no-cpu-throttling` unless the deployment architecture changes.
+- CI runs on pull requests and on pushes to `main` only; other branch pushes do not trigger it. A newer push to a PR cancels its running CI. When a change touches only `docs/`, `.claude/`, `.agents/`, `pstack/`, `.vscode/`, top-level `*.md`, `LICENSE` or the PR template, the Go, frontend and deploy jobs are skipped; Betterleaks still scans every PR. No status check is required on `main`, so skipped jobs do not block merging.
 - Pushes to `main` run the CI `deploy` job after the Go and frontend jobs pass. The job builds the Docker image, pushes it to Artifact Registry, deploys Cloud Run, and checks `https://pulse.k98a73.com/up`.
 - GitHub Actions authenticates with Workload Identity Federation. Do not add a long-lived service account key to GitHub secrets.
 - The `production` GitHub environment is restricted to `main` and stores the GCP project, region, Artifact Registry repository, deploy service account, runtime service account, and `APP_URL` as variables.
