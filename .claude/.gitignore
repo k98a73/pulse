@@ -1,0 +1,2 @@
+# statechart のテスト用フィクスチャ(*.out)はルートの .gitignore で除外されるため、ここで戻す
+!*.out
