@@ -1,8 +1,9 @@
 name: CI
 
 on:
+    # PR branches are covered by pull_request; pushing them as well would run CI twice.
     push:
-        branches: ['**']
+        branches: [main]
     pull_request:
 
 permissions:
@@ -20,6 +21,43 @@ env:
     BETTERLEAKS_VERSION: '1.10.1'
 
 jobs:
+    changes:
+        name: Detect changes
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        outputs:
+            code: ${{ steps.filter.outputs.code }}
+        steps:
+            - uses: actions/checkout@v6.1.0
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+
+            - name: Check whether the build can be affected
+              id: filter
+              env:
+                  BEFORE: ${{ github.event.before }}
+              run: |
+                  # A PR checkout is a merge commit whose first parent is the base.
+                  # A push to main is compared only when main moved by one commit (a PR merge);
+                  # anything else, or any doubt, runs every job.
+                  code=true
+                  if [[ "$GITHUB_EVENT_NAME" == pull_request || "$BEFORE" == "$(git rev-parse HEAD^1)" ]] \
+                      && changed=$(git diff --name-only HEAD^1 HEAD) && [[ -n "$changed" ]]; then
+                      code=false
+                      while IFS= read -r path; do
+                          case "$path" in
+                              docs/* | .claude/* | .agents/* | pstack/* | .vscode/* | LICENSE) ;;
+                              .github/pull_request_template.md) ;;
+                              */*) code=true ;;
+                              *.md) ;;
+                              *) code=true ;;
+                          esac
+                      done <<< "$changed"
+                  fi
+                  printf 'Build-affecting changes: %s\n' "$code"
+                  printf 'code=%s\n' "$code" >> "$GITHUB_OUTPUT"
+
     secrets:
         name: Betterleaks
         if: github.event_name == 'pull_request'
@@ -45,6 +83,8 @@ jobs:
 
     go:
         name: Go
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
@@ -69,6 +109,8 @@ jobs:
 
     frontend:
         name: Frontend
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         steps:
