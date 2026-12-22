@@ -341,3 +341,10 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
+
+## `.env` の `DATABASE_URL` がリモートだと `go test` もそこへ接続する
+
+- 症状: `go test` の失敗に PostgreSQL の `SQLSTATE` が出た。CI とローカル開発は SQLite の想定だった。
+- 原因: `laraveltest.RefreshDatabase` は `.env` の `DATABASE_URL` を使う。PostgreSQL では同じサーバー上に `<DB名>_test_N` という複製を作り、実行後も残す。元のデータベースのデータは変更しない。
+- 対処: `DATABASE_URL=sqlite:storage/database.sqlite go test ./...` で実行する。
+- 良かった点: SQLite は NUL を含む文字列を保存できるため、PostgreSQL の拒否は SQLite のテストでは再現しない。複製 DB で実行したことで、この差が分かった。
