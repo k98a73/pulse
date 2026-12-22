@@ -22,12 +22,14 @@ Preconditions:
 
 - **Pause from list.** `browser_navigate` to `/monitors`; `browser_click` the row's `Pause` button → snapshot shows badge `Paused` next to the name and the button now reads `Resume`.
 - **Paused on show.** Click the monitor name → show page badge reads `Paused`, header button reads `Resume`.
-- **Resume from show.** `browser_click` `Resume` → badge flips to `Active`, button back to `Pause`.
+- **Resume from show.** `browser_click` `Resume` on `/monitors/{id}` → the app redirects to `/monitors` (not back to the show page). Re-open the monitor to see badge `Active` and button `Pause`.
 - **Confirm in DB.** `sqlite3 "$RUN_DIR/database.sqlite" "select name,is_paused,next_check_at from monitors;"` — `is_paused` toggles 0/1 across the actions.
 - **Proof.** ARIA snapshot + screenshot of the list with the `Paused` badge visible, and of the show page in each state, under `$EVIDENCE_DIR/pause/`. Keep the sqlite output as `pause-states.txt` annotated with which action each row dump followed.
 
 ## Gotchas
 
 - The `Pause`/`Resume` button is a single control whose label and form method (`post` vs `delete`) swap — re-snapshot after each click; a stale ref may target the pre-toggle state.
-- Pausing sets `next_check_at` behavior internally; the observable contract is the badge + `is_paused` column — do not over-assert on the timestamp format.
+- Pausing clears `next_check_at` to null; resuming sets it to the current time. Assert `is_paused` and null/non-null `next_check_at`, not the timestamp format.
+- The list row shows only a `Paused` badge; no `Active` badge is rendered on `/monitors`. `Active` appears only on the show page.
+- Pause and resume from either entry point redirect to `/monitors`, whatever page they were clicked on.
 - Both entry points (row button, show-page button) hit the same endpoint; verify each separately — proving one does not prove the other.

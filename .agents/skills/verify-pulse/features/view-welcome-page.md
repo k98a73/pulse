@@ -25,4 +25,4 @@ Preconditions:
 
 - The terrain uses WebGPU; headless Chromium may leave the canvas blank while the page still renders fine. A blank canvas is **not** a failure — the proof is the 200, title, and footer. Note in evidence whether the canvas painted.
 - The welcome page has **no login link** — reaching `/login` requires typing the URL, which surprises agents looking for a nav.
-- `/` is the only public page in the app right now; the planned `/status/<team>` pages do not exist yet — do not map them.
+- `/` and `/login` are the public pages (`/login` is guest-only, so signed-in users are redirected away). The planned `/status/<team>` pages do not exist yet — do not map them.
