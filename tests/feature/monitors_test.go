@@ -65,7 +65,7 @@ func TestMonitorIndexListsOnlyTheUsersOwnMonitors(t *testing.T) {
 	// Given: a logged-in user with one monitor, and another team's monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	own := client.Create(factories.Monitor.For("team", *user.Team))
+	own := client.Create(factories.Monitor.For(*user.Team, "team"))
 	client.Create(factories.Monitor)
 
 	// When: they open the monitor index.
@@ -81,7 +81,7 @@ func TestUsersCanViewTheirOwnMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they open the monitor's page.
 	// Then: the page renders with the monitor.
@@ -95,7 +95,7 @@ func TestUsersCanEditAndUpdateTheirMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they open the edit form and submit changes.
 	// Then: the form renders and the update persists.
@@ -157,7 +157,7 @@ func TestUpdatingAPausedMonitorKeepsItUnscheduled(t *testing.T) {
 	// Given: a logged-in user with a paused monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team).State(factories.Paused))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team").State(factories.Paused))
 
 	// When: they update the monitor's settings.
 	// Then: the settings change without scheduling a check or resuming the monitor.
@@ -187,7 +187,7 @@ func TestUsersCanDeleteTheirMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they delete it.
 	// Then: it is gone from the database.
@@ -202,7 +202,7 @@ func TestUsersCanPauseAndResumeAMonitor(t *testing.T) {
 	// Given: a logged-in user with an active monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	pause := client.Route("monitors.pause.store", "monitor", &monitor)
 
@@ -325,7 +325,7 @@ func TestMonitorUpdateValidationRejectsBadInput(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they submit an invalid update.
 	// Then: the bad field reports a validation error and nothing changes.
@@ -340,4 +340,64 @@ func TestMonitorUpdateValidationRejectsBadInput(t *testing.T) {
 		"id":     monitor.ID,
 		"target": monitor.Target,
 	})
+}
+
+func TestMonitorValidationEnforcesUpperBounds(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	prefix := "https://example.com/"
+
+	for field, value := range map[string]string{
+		"timeout_seconds":  "61",
+		"interval_seconds": "86401",
+		"target":           prefix + strings.Repeat("a", 2049-len(prefix)),
+	} {
+		// When: one field is just over its maximum.
+		// Then: that field reports a validation error.
+		client.ActingAs(&user).From("/monitors/create").
+			Post("/monitors", monitorForm(map[string]string{"interval_seconds": "3600", field: value})).
+			AssertRedirectBack().
+			AssertInvalid(field)
+	}
+	client.AssertDatabaseCount("monitors", 0)
+
+	// When: every field sits exactly at its maximum.
+	// Then: the monitor is saved.
+	client.ActingAs(&user).
+		Post("/monitors", monitorForm(map[string]string{
+			"timeout_seconds":  "60",
+			"interval_seconds": "86400",
+			"target":           prefix + strings.Repeat("a", 2048-len(prefix)),
+		})).
+		AssertRedirectContains("/monitors/")
+	client.AssertDatabaseCount("monitors", 1)
+}
+
+func TestTeamsCannotRegisterMoreMonitorsThanTheLimit(t *testing.T) {
+	// Given: a team one short of the limit, and another team already at it.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	other := client.Create(factories.User)
+	client.CreateMany(models.MaxMonitorsPerTeam, factories.Monitor.For(*other.Team, "team"))
+	own := client.CreateMany(models.MaxMonitorsPerTeam-1,
+		factories.Monitor.For(*user.Team, "team").State(factories.Paused))
+
+	// When: they register the last allowed monitor.
+	// Then: it is saved, unaffected by the other team's count.
+	client.ActingAs(&user).Post("/monitors", monitorForm(nil)).AssertRedirectContains("/monitors/")
+
+	// When: they register one more.
+	// Then: it is rejected, paused monitors included in the count.
+	client.ActingAs(&user).From("/monitors/create").
+		Post("/monitors", monitorForm(nil)).
+		AssertRedirectBack().
+		AssertInvalid("monitors")
+	client.AssertDatabaseCount("monitors", 2*models.MaxMonitorsPerTeam)
+
+	// When: they edit an existing monitor while at the limit.
+	// Then: the update still succeeds.
+	client.ActingAs(&user).
+		Put(client.Route("monitors.update", "monitor", &own[0]), monitorForm(nil)).
+		AssertRedirectToRoute("monitors.show", "monitor", &own[0])
 }

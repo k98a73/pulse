@@ -30,7 +30,7 @@ func isPublicURL(text string) bool {
 		return false
 	}
 	if address, err := netip.ParseAddr(host); err == nil {
-		return isPublicAddress(address)
+		return IsPublicAddress(address)
 	}
 
 	return strings.Contains(host, ".")
@@ -46,7 +46,7 @@ func isLocalHostname(host string) bool {
 	return false
 }
 
-func isPublicAddress(address netip.Addr) bool {
+func IsPublicAddress(address netip.Addr) bool {
 	if address.Zone() != "" {
 		return false
 	}

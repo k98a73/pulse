@@ -1,6 +1,8 @@
 package monitors
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 
 	"go.laravel.com/date"
@@ -27,9 +29,9 @@ type MonitorForm struct {
 func (f *MonitorForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Target, rule.Required, rule.URL, rules.PublicURL{}),
-		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30)),
-		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(f.IntervalSeconds)),
+		rule.Field(&f.Target, rule.Required, rule.Max(models.MaxTargetLength), rule.URL, rules.PublicURL{}),
+		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30), rule.Max(models.MaxIntervalSeconds)),
+		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(min(f.IntervalSeconds, models.MaxTimeoutSeconds))),
 		rule.Field(&f.ExpectedStatus, rule.Required, rule.Between(100, 599)),
 		rule.Field(&f.Keyword, rule.Max(255)),
 	)
@@ -69,11 +71,34 @@ func Store(r *web.Request) *web.Response {
 		Keyword:         form.Keyword,
 		NextCheckAt:     &now,
 	}
-	if err := model.Create(r, &monitor); err != nil {
+	if err := createWithinTeamLimit(r, &monitor); err != nil {
 		return web.Fail(err)
 	}
 
 	return web.RedirectRoute("monitors.show", "monitor", &monitor)
+}
+
+// The check engine shares its workers across teams, so one team's count is bounded.
+func createWithinTeamLimit(ctx context.Context, monitor *models.Monitor) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Concurrent creates would otherwise all pass the count.
+		if _, err := model.Query[models.Team]().WhereEq("id", monitor.TeamID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+
+		count, err := model.Query[models.Monitor]().WhereEq("team_id", monitor.TeamID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if count >= models.MaxMonitorsPerTeam {
+			var invalid validation.Errors
+			invalid.Add("monitors", fmt.Sprintf("Your team already has the maximum of %d monitors.", models.MaxMonitorsPerTeam))
+
+			return &web.InputError{Fields: invalid}
+		}
+
+		return model.Create(ctx, monitor)
+	})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -82,7 +107,17 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor})
+	checks, err := model.Query[models.Check]().
+		WhereEq("monitor_id", monitor.ID).
+		Latest("checked_at").
+		OrderByDesc("id").
+		Limit(10).
+		Get(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor, "checks": checks})
 }
 
 func Edit(r *web.Request) *web.Response {

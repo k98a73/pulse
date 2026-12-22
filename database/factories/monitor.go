@@ -16,7 +16,7 @@ var Monitor = factory.New(func(fake *factory.Faker) models.Monitor {
 		ExpectedStatus:  200,
 		NextCheckAt:     new(fake.Now()),
 	}
-}).For("team", Team)
+}).For(Team, "team")
 
 func Paused(_ *factory.Faker, monitor *models.Monitor) {
 	monitor.IsPaused = true

@@ -93,7 +93,7 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 症状: `docker-entrypoint.sh` は `schedule:run; sleep 60` を繰り返す。sub-minute task を使うと `schedule:run` がその分の残りの時間まで動くため、次の分の起動を逃す可能性がある。
 原因: `scheduling.md` では、sub-minute task が due の間、`schedule:run` はその分の終わりまで動き続けるとある。cron が毎分起動する前提の仕組み。
-解決: 秒単位の監視を実装する前に、スケジューラの起動方法を別途設計する。初期構成では loop のまま小さく動かす。
+解決: uptime check engine の導入時に `schedule:work` へ変えた。`schedule:work` は次の分の run を前の run と並行して始めるので、sub-minute task が前の分いっぱいまで動いても次の分を逃さない。
 
 #### 7. Cloudflare を前に置くと trusted proxies が難しくなる
 
@@ -196,7 +196,7 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
 
-## schedule:run を sleep 60 ループで回すと分を取りこぼす
+## schedule:run を shell loop で回すときのずれと sub-minute task
 
 本番コンテナで scheduler を `while true; do ./app schedule:run; sleep 60; done` で回していたところ、分境界からのドリフトで一部の分にタスクが実行されない可能性に気づいた。
 
@@ -211,7 +211,13 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 `schedule:run` は「現在の分に due のタスク」だけを実行する。ループは実行時間分ずつ後ろにドリフトするので、例えば 12:00:59 → 12:02:02 のように実行されると 12:01 分のタスクは一生実行されない。
 原因: Laravel PHP の cron は分境界で正確に起動される前提であり、`schedule:run` は取りこぼしの catch-up をしない(ドキュメント明記)
-解決: ループの sleep を `sleep $(( (60 - $(date +%s) % 60) % 60 + 1 ))` に変え、毎回分境界の直後に起動するようにした
+解決: 当時はループの sleep を `sleep $(( (60 - $(date +%s) % 60) % 60 + 1 ))` に変え、毎回分境界の直後に起動するようにした
+
+#### 2. sub-minute task があると分をまたいで次の実行が遅れる
+
+症状: `EveryTenSeconds()` のタスクを追加すると、`schedule:run` は起動した分の残り時間ずっと動き続ける。最後の repeat が次の分に食い込むと、shell loop はその分の起動機会を逃し、さらに次の分境界まで待つ。
+原因: sub-minute task の repeat は `schedule:run` の中で処理される。外側の loop はそのプロセスが終わるまで次の分を起動できない。
+解決: 本番コンテナでは shell loop をやめ、`./app schedule:work &` にした。`schedule:work` は次の分の run を前の run の終了を待たずに開始する。sub-minute task は短く保ち、長い処理は queued job に分ける前提は変わらない。
 
 ### 良かった点(任意)
 
@@ -222,6 +228,81 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 - 「Laravel Go を本番運用して分かった scheduler の落とし穴」
 - 「Laravel Go の observability まわりは意外とちゃんとしている」
+
+## check engine が内部ネットワークへ接続しないようにする
+
+ユーザーが登録した URL をバックグラウンドで取得する uptime check engine で、DNS 再解決と redirect から内部ネットワークへ接続しないようにした記録。
+
+### 背景
+
+- go.laravel.com v0.3.0、Pulse の uptime check engine (K98-63) を実装
+- Monitor 登録時の validation は、ホスト名や IP リテラルが公開 URL に見えるかだけを見る。DNS 解決結果と redirect 先はそこでは確定しない
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. 入力時の公開 URL 判定だけでは SSRF を止められない
+
+症状: 登録時は公開ホストに見えても、後から DNS が private address を返すことがある。redirect 先に private address を指定されることもある。
+原因: validation は文字列としてのホストを見るだけで、実際に接続する IP を決めていない。HTTP client が接続のたびに DNS を解決すると、検証した答えと接続先がずれる。
+解決: `httpclient.Transport` に独自の `http.RoundTripper` を渡した。transport は proxy を使わず、IP リテラルなら公開アドレスかを確認し、ホスト名なら DNS 結果をすべて確認してから、その公開 IP へ直接 dial する。redirect 後の接続にも同じ transport が使われるので、同じ判定が行われる。
+
+#### 2. loopback を使う `httptest.Server` のテストと両立しない
+
+症状: production 用の transport は `httptest.Server` の loopback address も正しく拒否する。チケットの受け入れ条件にある engine 直接テストが、そのままでは成立しない。
+原因: テスト用サーバーは loopback で動くが、production で止めたい接続も loopback への接続だった。
+解決: engine は transport を差し替えられるようにし、httptest を使う挙動テストでは `http.DefaultTransport` を渡す。production 経路では strict な transport を使い、loopback の Monitor が DB に直接入っていても失敗として記録されることを別テストで確認した。
+
+#### 3. 応答 body を全部読むとメモリを使い切れる
+
+症状: `httpclient` は非 streaming では応答 body を `io.ReadAll` で読む。悪意ある target が大きな body を返すと、timeout 内でもメモリを大きく使う。
+原因: body サイズの上限が client 側になかった。
+解決: transport で response body を包み、1 MiB を超えたら読み込みエラーにした。上限ちょうどの body は成功し、1 byte でも超えると失敗することを小さなテストで確認した。
+
+### 記事化するときの切り口候補
+
+- 「ユーザー指定 URL をバックグラウンドで取得するときの SSRF 対策」
+- 「Go の http.Transport で DNS 検証と接続先固定を両立させる」
+
+### 掲載時の注意
+
+- 接続先の制御はアプリの要件によって変わる。公開 URL だけを監視するサービスの設計として書き、万能な HTTP client 設計のように書かない
+
+## feature test のカバレッジが 0% になる
+
+Laravel Go アプリの feature test でカバレッジを取ったとき、`go test -coverprofile=cover.out ./...` では対象パッケージのカバレッジが 0% になった記録。
+
+### 背景
+
+- go.laravel.com v0.3.0、Pulse の uptime check engine (K98-63) を実装
+- feature test は `app/tests/feature` にあり、テスト対象の `app/checks` や `app/handlers` とは別パッケージになっている
+
+### ハマりポイントと解決(記事の核)
+
+#### 1. テストが通っても対象パッケージは 0% のまま
+
+症状: `go test -coverprofile=cover.out ./...` は成功するが、`go tool cover -func=cover.out` では `app/checks` や `app/handlers` が 0% になる。
+原因: Go の coverage は、既定ではテストを実行したパッケージ自身だけを対象にする。feature test が別パッケージから呼び出したコードは集計されない。
+解決: `go test -coverpkg=./... -coverprofile=cover.out ./...` のように `-coverpkg` を付ける。Pulse では total が 81.2%、`app/checks` の主要関数が 83.3〜100% になった。
+
+### 記事化するときの切り口候補
+
+- 「Laravel Go の feature test でカバレッジを取るときは `-coverpkg` が必要」
+
+### 掲載時の注意
+
+- カバレッジの数値は対象コミット時点の値として扱い、最新値のように書かない
+
+## v0.3.0 → v0.4.0 のアップグレードで factory の関係名の位置が変わった
+
+v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent, name)` に変わった。アップグレードガイドには関係名を末尾へ移す表があるが、呼び出し側の修正は各所の手作業になる。
+
+**原因:** 関係名を先頭に置く呼び出しは、引数の型が合わないためコンパイルエラーになる。ただし `For(parent)` のように関係名を省略できる場合は、同じ型の関係が 1 つだけなら省略しても動く。
+**対応:** 関係が 1 つだけでも、読みやすさのため `For(Team, "team")` のように名前を末尾に付けた。factory 定義・テスト・`.agents/skills/testing-laravel-go-apps/SKILL.md` の例を同時に直した。
+**メモ:** 関係名の省略は、同じ型の関係が複数あると panic する。名前付きの呼び出しを残すほうが安全。
+
+### 良かった点
+
+- `go vet` と `go test ./...` が型と呼び出しのずれを検出できた。ガイドの検索パターンを使えば、移行漏れは数分で洗える。
 
 ## <トピック名(例: queue ワーカーがジョブを拾わない)>
 
@@ -260,3 +341,10 @@ Pulse を Cloud Run + Supabase(PostgreSQL) + Secret Manager で動かし、Cloud
 
 - メールアドレス、プロジェクト ID/番号、トークン・シークレット類は記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
+
+## `.env` の `DATABASE_URL` がリモートだと `go test` もそこへ接続する
+
+- 症状: `go test` の失敗に PostgreSQL の `SQLSTATE` が出た。CI とローカル開発は SQLite の想定だった。
+- 原因: `laraveltest.RefreshDatabase` は `.env` の `DATABASE_URL` を使う。PostgreSQL では同じサーバー上に `<DB名>_test_N` という複製を作り、実行後も残す。元のデータベースのデータは変更しない。
+- 対処: `DATABASE_URL=sqlite:storage/database.sqlite go test ./...` で実行する。
+- 良かった点: SQLite は NUL を含む文字列を保存できるため、PostgreSQL の拒否は SQLite のテストでは再現しない。複製 DB で実行したことで、この差が分かった。

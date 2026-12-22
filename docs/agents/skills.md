@@ -11,3 +11,14 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-go` — Upgrading `go.laravel.com` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
 - `pr-report` — Generating a standalone HTML report explaining a PR's changes and assessing merge risk.
+
+## pstack (cursor/plugins 由来)
+
+`.agents/skills/` の `poteto-*`, `principle-*`, `architect`, `arena`, `interrogate`, `tdd` などは、cursor/plugins の `pstack` (v0.15.51) から取り込んだ汎用スキルです。取得元とローカルの変更点は `.claude/pstack/SOURCE.md` にあります。
+
+Overlap with repo skills (use the repo skill for this repo's own work; use pstack for general method):
+
+- `grilling` / `grill-with-docs` vs `interrogate` — Interview-style stress test vs adversarial review that needs a run to prove findings.
+- `domain-modeling` vs `principle-model-the-domain` — Repo glossary and ADR work vs a general modeling principle.
+- `pr` vs `technical-writing` — This repo's PR body format vs general writing rules.
+- `verify-pulse` vs `create-verification-skill` — The Pulse-specific check vs a generator for new project check skills.

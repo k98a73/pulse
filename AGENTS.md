@@ -46,6 +46,8 @@ For Laravel Go specifically, use [docs/articles/laravel-go.md](docs/articles/lar
 
 Load the relevant skill under `.agents/skills/` for the area you are working in — see `docs/agents/skills.md` for the index.
 
+pstack skills (`/poteto-mode`, `/architect`, `/interrogate`, and the rest) are written with Cursor names. Before you follow one in a session, read the adapter for your agent once: Claude Code uses `.agents/docs/harness/claude-code.md`, Antigravity uses `.agents/docs/harness/antigravity.md`. Model roles come from the user's own pstack rule, not from this file.
+
 ## Agent skills
 
 ### Issue tracker

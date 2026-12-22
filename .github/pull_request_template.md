@@ -32,6 +32,7 @@
 - [ ] `go test ./...`
 - [ ] `npm run types:check`（フロントエンド変更時）
 - [ ] `npm run check`（フロントエンド変更時）
+- [ ] `no-comments`を実行
 - [ ] `verify-pulse`を実行
 - [ ] `verify-monitor-pause`を実行
 - [ ] `maintain-verification-skill`を実行(更新不要の場合もチェック)

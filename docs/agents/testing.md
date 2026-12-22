@@ -76,7 +76,7 @@ Place these comments directly above the test code or within the steps so that re
 
 1. At the end of test implementation, always document the **execution command** and **coverage collection method** at the end of the documentation or PR description.
    - This repo: `go test ./...` (single package: `go test ./tests/feature -run <Name>`). Tests run against the local SQLite test database.
-   - Coverage is not wired into CI yet; collect it locally with `go test -coverprofile=cover.out ./...` and inspect with `go tool cover -func=cover.out` when needed.
+   - Coverage is not wired into CI yet; collect it locally with `go test -coverpkg=./... -coverprofile=cover.out ./...` and inspect with `go tool cover -func=cover.out` when needed. `-coverpkg` is required because the feature tests live outside the packages they exercise.
 2. Check branch coverage and statement coverage, aiming for 100% branch coverage as a target (when it is not reasonably achievable, prioritize covering high‑impact business branches and primary error paths).
 3. Attach coverage report results (screenshots or summaries) where reasonably possible.
 

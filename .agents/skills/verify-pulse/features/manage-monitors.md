@@ -28,10 +28,10 @@ Preconditions:
 
 - **Empty state.** `browser_navigate` to `/monitors`, `browser_snapshot` → heading `Monitors`, link `New monitor`, text `No monitors yet`.
 - **Open create.** `browser_click` link `New monitor` → heading `New monitor`; textboxes `Name`, `Target URL`, `Keyword (optional)`; spinbuttons `Interval (s)`=60, `Timeout (s)`=10, `Expected status`=200.
-- **Validation failure.** `browser_click` button `Create monitor` with an empty form → stays on `/monitors/create`, `FieldError` text under `Name` and `Target URL`.
+- **Validation failure.** `browser_click` button `Create monitor` with an empty form → the browser's native `required` check blocks submit (Name and Target URL are invalid, no server request). To reach a server-side `FieldError`, submit inputs that pass native checks, such as `Timeout (s)` greater than `Interval (s)`; the exact text is framework-defined.
 - **Create.** Fill `Name`=`Verify monitor`, `Target URL`=`https://example.com`, then `browser_click` `Create monitor` → URL `/monitors/1`, heading `Verify monitor`, badge `Active`, rows show `https://example.com` · `60s` · `10s` · `200` · `—`.
 - **Confirm persistence.** Click `Back to monitors` → the list shows link `Verify monitor` and caption `https://example.com · every 60s`; `sqlite3 "$RUN_DIR/database.sqlite" "select name,target from monitors;"` shows the row.
-- **Edit.** Open `Verify monitor` → `Edit` → change `Name` to `Verify monitor v2`, submit `Update monitor` → show page heading reads `Verify monitor v2`.
+- **Edit.** Open `Verify monitor` → `Edit` → change `Name` to `Verify monitor v2`, submit `Save changes` → show page heading reads `Verify monitor v2`.
 - **Delete.** Back on `/monitors`, `browser_click` button `Delete` on the row → dialog `Delete this monitor?` appears; `browser_click` its destructive `Delete forever` button → list returns and `Verify monitor v2` is gone.
 - **Proof.** Save ARIA snapshots + screenshots for: empty list, populated list, show page, edit-prefilled form, delete dialog, post-delete list — under `$EVIDENCE_DIR/monitors/`. Keep the sqlite `select` output as `monitors-row.txt`.
 
