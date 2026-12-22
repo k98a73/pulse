@@ -13,7 +13,7 @@ var Check = factory.New(func(fake *factory.Faker) models.Check {
 		StatusCode: new(int64(200)),
 		LatencyMS:  120,
 	}
-}).For("monitor", Monitor)
+}).For(Monitor, "monitor")
 
 func Failed(_ *factory.Faker, check *models.Check) {
 	check.Ok = false

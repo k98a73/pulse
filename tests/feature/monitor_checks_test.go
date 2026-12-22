@@ -15,16 +15,16 @@ func TestMonitorShowReceivesRecentChecksNewestFirst(t *testing.T) {
 	// Given: a logged-in user whose monitor has several checks.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	base := client.Now().Add(-time.Hour)
-	oldest := client.Create(factories.Check.For("monitor", monitor).State(func(_ *factory.Faker, c *models.Check) {
+	oldest := client.Create(factories.Check.For(monitor, "monitor").State(func(_ *factory.Faker, c *models.Check) {
 		c.CheckedAt = base
 	}))
-	middle := client.Create(factories.Check.For("monitor", monitor).State(func(_ *factory.Faker, c *models.Check) {
+	middle := client.Create(factories.Check.For(monitor, "monitor").State(func(_ *factory.Faker, c *models.Check) {
 		c.CheckedAt = base.Add(time.Minute)
 	}))
-	newest := client.Create(factories.Check.For("monitor", monitor).State(func(_ *factory.Faker, c *models.Check) {
+	newest := client.Create(factories.Check.For(monitor, "monitor").State(func(_ *factory.Faker, c *models.Check) {
 		c.CheckedAt = base.Add(2 * time.Minute)
 	}))
 

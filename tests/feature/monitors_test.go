@@ -65,7 +65,7 @@ func TestMonitorIndexListsOnlyTheUsersOwnMonitors(t *testing.T) {
 	// Given: a logged-in user with one monitor, and another team's monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	own := client.Create(factories.Monitor.For("team", *user.Team))
+	own := client.Create(factories.Monitor.For(*user.Team, "team"))
 	client.Create(factories.Monitor)
 
 	// When: they open the monitor index.
@@ -81,7 +81,7 @@ func TestUsersCanViewTheirOwnMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they open the monitor's page.
 	// Then: the page renders with the monitor.
@@ -95,7 +95,7 @@ func TestUsersCanEditAndUpdateTheirMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they open the edit form and submit changes.
 	// Then: the form renders and the update persists.
@@ -157,7 +157,7 @@ func TestUpdatingAPausedMonitorKeepsItUnscheduled(t *testing.T) {
 	// Given: a logged-in user with a paused monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team).State(factories.Paused))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team").State(factories.Paused))
 
 	// When: they update the monitor's settings.
 	// Then: the settings change without scheduling a check or resuming the monitor.
@@ -187,7 +187,7 @@ func TestUsersCanDeleteTheirMonitor(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they delete it.
 	// Then: it is gone from the database.
@@ -202,7 +202,7 @@ func TestUsersCanPauseAndResumeAMonitor(t *testing.T) {
 	// Given: a logged-in user with an active monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	pause := client.Route("monitors.pause.store", "monitor", &monitor)
 
@@ -325,7 +325,7 @@ func TestMonitorUpdateValidationRejectsBadInput(t *testing.T) {
 	// Given: a logged-in user with a monitor.
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	monitor := client.Create(factories.Monitor.For("team", *user.Team))
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
 
 	// When: they submit an invalid update.
 	// Then: the bad field reports a validation error and nothing changes.
