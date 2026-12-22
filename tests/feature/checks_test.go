@@ -85,8 +85,7 @@ func TestRunDueChecksStoresASuccessfulCheck(t *testing.T) {
 	// When: the sweep runs.
 	runDueChecks(t, client)
 
-	// Then: an ok check is stored with status and latency, no error,
-	// and the next check is scheduled one interval out.
+	// Then: an ok check is stored with status and latency and no error.
 	found := monitorChecks(t, client, monitor)
 	if len(found) != 1 {
 		t.Fatalf("expected 1 check, got %d", len(found))
@@ -103,15 +102,6 @@ func TestRunDueChecksStoresASuccessfulCheck(t *testing.T) {
 	}
 	if check.Error != nil {
 		t.Errorf("expected no error, got %q", *check.Error)
-	}
-
-	updated, err := model.Find[models.Monitor](client.Context(), monitor.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expected := client.Now().Add(time.Duration(monitor.IntervalSeconds) * time.Second)
-	if updated.NextCheckAt == nil || !updated.NextCheckAt.Equal(expected) {
-		t.Errorf("expected next_check_at %v, got %v", expected, updated.NextCheckAt)
 	}
 }
 
@@ -351,25 +341,39 @@ func TestRunDueChecksSkipsPausedMonitors(t *testing.T) {
 	}
 }
 
-func TestRunDueChecksSchedulesTheNextCheckFromCompletion(t *testing.T) {
-	// Given: a due monitor with a 30-second interval.
-	client := tests.New(t).FreezeSecond()
-	server := serve(t, http.StatusOK, "ok")
-	monitor := dueMonitor(client, server.URL, func(_ *factory.Faker, m *models.Monitor) {
-		m.IntervalSeconds = 30
-	})
-
-	// When: the sweep runs.
-	runDueChecks(t, client)
-
-	// Then: the next check lands 30 seconds after the check completed.
-	updated, err := model.Find[models.Monitor](client.Context(), monitor.ID)
-	if err != nil {
-		t.Fatal(err)
+func TestRunDueChecksKeepsTheScheduledCadence(t *testing.T) {
+	cases := map[string]struct {
+		scheduled, next time.Duration
+	}{
+		"run a little late":        {scheduled: -5 * time.Second, next: 25 * time.Second},
+		"run a whole period late":  {scheduled: -30 * time.Second, next: 30 * time.Second},
+		"several periods missed":   {scheduled: -100 * time.Second, next: 20 * time.Second},
+		"tick just before the due": {scheduled: 500 * time.Millisecond, next: 30500 * time.Millisecond},
 	}
-	expected := client.Now().Add(30 * time.Second)
-	if updated.NextCheckAt == nil || !updated.NextCheckAt.Equal(expected) {
-		t.Errorf("expected next_check_at %v, got %v", expected, updated.NextCheckAt)
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given: a monitor with a 30-second interval, scheduled relative to now.
+			client := tests.New(t).FreezeSecond()
+			server := serve(t, http.StatusOK, "ok")
+			monitor := dueMonitor(client, server.URL, func(_ *factory.Faker, m *models.Monitor) {
+				m.IntervalSeconds = 30
+				m.NextCheckAt = new(client.Now().Add(tc.scheduled))
+			})
+
+			// When: the sweep runs.
+			runDueChecks(t, client)
+
+			// Then: it is checked once and the next check stays on the original 30-second grid.
+			client.AssertDatabaseCount("checks", 1)
+			updated, err := model.Find[models.Monitor](client.Context(), monitor.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := client.Now().Add(tc.next)
+			if updated.NextCheckAt == nil || !updated.NextCheckAt.Equal(expected) {
+				t.Errorf("expected next_check_at %v, got %v", expected, updated.NextCheckAt)
+			}
+		})
 	}
 }
 

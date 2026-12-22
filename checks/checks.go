@@ -21,6 +21,10 @@ import (
 
 type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
+// A tick fires a fraction of a second either side of a due time, and waiting for
+// the next one would delay the check by a whole tick.
+const scheduleTolerance = time.Second
+
 func RunDueChecks(ctx context.Context) error {
 	return RunDueChecksWith(ctx, publicHTTPTransport, dialPublic)
 }
@@ -28,7 +32,7 @@ func RunDueChecks(ctx context.Context) error {
 func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dialer) error {
 	due, err := model.Query[models.Monitor]().
 		WhereEq("is_paused", false).
-		WhereLe("next_check_at", date.Now(ctx)).
+		WhereLe("next_check_at", date.Now(ctx).Add(scheduleTolerance)).
 		OrderBy("next_check_at").
 		OrderBy("id").
 		Get(ctx)
@@ -62,7 +66,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 			return err
 		}
 
-		return advanceSchedule(ctx, monitor)
+		return advanceSchedule(ctx, monitor, check.CheckedAt)
 	})
 }
 
@@ -131,8 +135,12 @@ func storableError(err error) string {
 	return message[:end]
 }
 
-func advanceSchedule(ctx context.Context, monitor models.Monitor) error {
-	nextCheckAt := date.Now(ctx).Add(time.Duration(monitor.IntervalSeconds) * time.Second)
+func advanceSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.Time) error {
+	// Counting from the previous due time, not from completion, keeps the cadence.
+	// Periods missed before this check started are skipped rather than replayed.
+	interval := time.Duration(monitor.IntervalSeconds) * time.Second
+	periods := checkedAt.Sub(*monitor.NextCheckAt)/interval + 1
+	nextCheckAt := monitor.NextCheckAt.Add(periods * interval)
 	_, err := model.Query[models.Monitor]().
 		WhereEq("id", monitor.ID).
 		WhereEq("is_paused", false).
