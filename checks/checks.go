@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -31,11 +32,12 @@ func RunDueChecksWithTransport(ctx context.Context, transport http.RoundTripper)
 		return err
 	}
 
-	_, err = task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (struct{}, error) {
-		return struct{}{}, run(ctx, monitor, transport)
+	// Returning a monitor's error to task.Map would cancel every other team's checks.
+	failures, err := task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (error, error) {
+		return run(ctx, monitor, transport), nil
 	})
 
-	return err
+	return errors.Join(err, errors.Join(failures...))
 }
 
 func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper) error {
