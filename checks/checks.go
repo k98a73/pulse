@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -55,7 +56,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	switch {
 	case requestErr != nil:
-		check.Error = new(requestErr.Error())
+		check.Error = new(storableError(requestErr))
 	case int64(res.Status) != monitor.ExpectedStatus:
 		check.StatusCode = new(int64(res.Status))
 		check.Error = new(fmt.Sprintf("expected status %d, got %d", monitor.ExpectedStatus, res.Status))
@@ -74,6 +75,23 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 		return advanceSchedule(ctx, monitor)
 	})
+}
+
+const maxErrorBytes = 1000
+
+// The message can carry bytes chosen by the target, such as certificate names,
+// which PostgreSQL text columns reject.
+func storableError(err error) string {
+	message := strings.ReplaceAll(strings.ToValidUTF8(err.Error(), ""), "\x00", "")
+	if len(message) <= maxErrorBytes {
+		return message
+	}
+	end := maxErrorBytes
+	for !utf8.RuneStart(message[end]) {
+		end--
+	}
+
+	return message[:end]
 }
 
 func advanceSchedule(ctx context.Context, monitor models.Monitor) error {
