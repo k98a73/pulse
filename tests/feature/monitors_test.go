@@ -341,3 +341,35 @@ func TestMonitorUpdateValidationRejectsBadInput(t *testing.T) {
 		"target": monitor.Target,
 	})
 }
+
+func TestMonitorValidationEnforcesUpperBounds(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	prefix := "https://example.com/"
+
+	for field, value := range map[string]string{
+		"timeout_seconds":  "61",
+		"interval_seconds": "86401",
+		"target":           prefix + strings.Repeat("a", 2049-len(prefix)),
+	} {
+		// When: one field is just over its maximum.
+		// Then: that field reports a validation error.
+		client.ActingAs(&user).From("/monitors/create").
+			Post("/monitors", monitorForm(map[string]string{"interval_seconds": "3600", field: value})).
+			AssertRedirectBack().
+			AssertInvalid(field)
+	}
+	client.AssertDatabaseCount("monitors", 0)
+
+	// When: every field sits exactly at its maximum.
+	// Then: the monitor is saved.
+	client.ActingAs(&user).
+		Post("/monitors", monitorForm(map[string]string{
+			"timeout_seconds":  "60",
+			"interval_seconds": "86400",
+			"target":           prefix + strings.Repeat("a", 2048-len(prefix)),
+		})).
+		AssertRedirectContains("/monitors/")
+	client.AssertDatabaseCount("monitors", 1)
+}

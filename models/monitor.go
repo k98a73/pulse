@@ -4,6 +4,12 @@ import "time"
 
 const MonitorTypeHTTP = "http"
 
+const (
+	MaxTargetLength    = 2048
+	MaxIntervalSeconds = 86400
+	MaxTimeoutSeconds  = 60
+)
+
 type Monitor struct {
 	ID              int64      `json:"id"`
 	TeamID          int64      `json:"team_id"`

@@ -45,7 +45,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	started := time.Now()
 	checkedAt := date.Now(ctx)
 
-	res, requestErr := httpclient.Timeout(time.Duration(monitor.TimeoutSeconds)*time.Second).
+	res, requestErr := httpclient.Timeout(requestTimeout(monitor.TimeoutSeconds)).
 		Transport(transport).
 		Get(ctx, monitor.Target)
 
@@ -75,6 +75,15 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 		return advanceSchedule(ctx, monitor)
 	})
+}
+
+// Rows saved before the form capped the timeout may still hold larger values.
+func requestTimeout(seconds int64) time.Duration {
+	if seconds <= 0 || seconds > models.MaxTimeoutSeconds {
+		seconds = models.MaxTimeoutSeconds
+	}
+
+	return time.Duration(seconds) * time.Second
 }
 
 const maxErrorBytes = 1000

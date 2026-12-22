@@ -27,9 +27,9 @@ type MonitorForm struct {
 func (f *MonitorForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Target, rule.Required, rule.URL, rules.PublicURL{}),
-		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30)),
-		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(f.IntervalSeconds)),
+		rule.Field(&f.Target, rule.Required, rule.Max(models.MaxTargetLength), rule.URL, rules.PublicURL{}),
+		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30), rule.Max(models.MaxIntervalSeconds)),
+		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(min(f.IntervalSeconds, models.MaxTimeoutSeconds))),
 		rule.Field(&f.ExpectedStatus, rule.Required, rule.Between(100, 599)),
 		rule.Field(&f.Keyword, rule.Max(255)),
 	)
