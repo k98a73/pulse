@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
@@ -16,24 +17,24 @@ interface Props {
 export default function MonitorForm({ action, method, monitor, submitLabel }: Props) {
     const [type, setType] = useState(monitor?.type ?? 'http');
     const isHTTP = type === 'http';
+    // TCP rows store expected_status as 0, which the HTTP field must not pre-fill.
+    const expectedStatus = monitor && monitor.expected_status >= 100 ? monitor.expected_status : 200;
 
     return (
         <Form action={action} method={method}>
             {({ errors, processing }) => (
                 <FieldGroup>
                     <Field data-invalid={!!errors.type || undefined}>
-                        <FieldLabel htmlFor="type">Type</FieldLabel>
-                        <select
-                            id="type"
-                            name="type"
-                            value={type}
-                            onChange={(event) => setType(event.target.value)}
-                            aria-invalid={!!errors.type || undefined}
-                            className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
-                        >
-                            <option value="http">HTTP(S)</option>
-                            <option value="tcp">TCP port</option>
-                        </select>
+                        <FieldLabel>Type</FieldLabel>
+                        <Select name="type" value={type} onValueChange={(value) => setType(value ?? 'http')}>
+                            <SelectTrigger aria-invalid={!!errors.type || undefined}>
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="http">HTTP(S)</SelectItem>
+                                <SelectItem value="tcp">TCP port</SelectItem>
+                            </SelectContent>
+                        </Select>
                         <FieldError>{errors.type}</FieldError>
                     </Field>
 
@@ -104,7 +105,7 @@ export default function MonitorForm({ action, method, monitor, submitLabel }: Pr
                                     required
                                     min={100}
                                     max={599}
-                                    defaultValue={String(monitor?.expected_status ?? 200)}
+                                    defaultValue={String(expectedStatus)}
                                     aria-invalid={!!errors.expected_status || undefined}
                                 />
                                 <FieldError>{errors.expected_status}</FieldError>
