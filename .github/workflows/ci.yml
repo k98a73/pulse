@@ -135,10 +135,104 @@ jobs:
             - name: Build
               run: npm run build
 
+    # Runs beside the tests so that deploy only has to roll out a pushed image.
+    build:
+        name: Build release image
+        needs: changes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-24.04
+        environment: production
+        timeout-minutes: 30
+        permissions:
+            contents: read
+            id-token: write
+        outputs:
+            image: ${{ steps.push.outputs.image }}
+        env:
+            GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            GCP_REGION: ${{ vars.GCP_REGION }}
+            GCP_ARTIFACT_REPOSITORY: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+            GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+            GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+            CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+            APP_URL: ${{ vars.APP_URL }}
+            CLOUD_RUN_SERVICE: pulse
+        steps:
+            - name: Check production variables
+              run: |
+                  for name in GCP_PROJECT_ID GCP_REGION GCP_ARTIFACT_REPOSITORY \
+                      GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT \
+                      CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT APP_URL; do
+                      if [[ -z "${!name}" ]]; then
+                          echo "::error::Missing production Actions variable: $name"
+                          exit 1
+                      fi
+                  done
+
+            - uses: actions/checkout@v6.1.0
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-go@v6.5.0
+              id: setup-go
+              with:
+                  go-version-file: go.mod
+                  cache: false
+
+            # Separate from setup-go's cache: -trimpath builds share no entries with vet and test.
+            - uses: actions/cache@v6.1.0
+              with:
+                  path: |
+                      ~/go/pkg/mod
+                      ~/.cache/go-build
+                  key: go-release-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+                  restore-keys: go-release-${{ runner.os }}-
+
+            - uses: actions/setup-node@v6.5.0
+              with:
+                  node-version: '22'
+                  cache: npm
+
+            - name: Build frontend assets
+              run: |
+                  npm ci
+                  npm run build
+
+            # The directories stand in for the Dockerfile's app and assets stages,
+            # so they mirror the paths those stages produce.
+            - name: Build binary and image
+              run: |
+                  stages="$RUNNER_TEMP/stages"
+                  mkdir -p "$stages/app/out" "$stages/assets/build/public"
+                  CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$stages/app/out/app" .
+                  cp -R public/build "$stages/assets/build/public/build"
+
+                  registry="${GCP_REGION}-docker.pkg.dev"
+                  image="$registry/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPOSITORY/$CLOUD_RUN_SERVICE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+                  docker build --tag "$image" \
+                      --build-context app="$stages/app" \
+                      --build-context assets="$stages/assets" .
+                  printf 'REGISTRY=%s\nIMAGE=%s\n' "$registry" "$image" >> "$GITHUB_ENV"
+
+            - uses: google-github-actions/auth@v3.0.0
+              with:
+                  project_id: ${{ env.GCP_PROJECT_ID }}
+                  workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+            - uses: google-github-actions/setup-gcloud@v3.0.1
+
+            - name: Push image
+              id: push
+              run: |
+                  gcloud auth configure-docker "$REGISTRY" --quiet
+                  docker push "$IMAGE"
+                  printf 'image=%s\n' "$IMAGE" >> "$GITHUB_OUTPUT"
+
     deploy:
         name: Deploy to Cloud Run
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        needs: [go, frontend]
+        needs: [build, go, frontend]
         runs-on: ubuntu-24.04
         environment: production
         timeout-minutes: 45
@@ -157,25 +251,11 @@ jobs:
             CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
             APP_URL: ${{ vars.APP_URL }}
             CLOUD_RUN_SERVICE: pulse
+            IMAGE: ${{ needs.build.outputs.image }}
         steps:
             - uses: actions/checkout@v6.1.0
               with:
                   persist-credentials: false
-
-            - name: Build release image
-              run: |
-                  for name in GCP_PROJECT_ID GCP_REGION GCP_ARTIFACT_REPOSITORY \
-                      GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT \
-                      CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT APP_URL; do
-                      if [[ -z "${!name}" ]]; then
-                          echo "::error::Missing production Actions variable: $name"
-                          exit 1
-                      fi
-                  done
-                  registry="${GCP_REGION}-docker.pkg.dev"
-                  image="$registry/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPOSITORY/$CLOUD_RUN_SERVICE:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-                  docker build --tag "$image" .
-                  printf 'REGISTRY=%s\nIMAGE=%s\n' "$registry" "$image" >> "$GITHUB_ENV"
 
             - uses: google-github-actions/auth@v3.0.0
               with:
@@ -192,9 +272,6 @@ jobs:
                       echo 'Skipping deploy because main has moved.'
                       exit 0
                   fi
-
-                  gcloud auth configure-docker "$REGISTRY" --quiet
-                  docker push "$IMAGE"
 
                   gcloud run deploy "$CLOUD_RUN_SERVICE" \
                       --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
