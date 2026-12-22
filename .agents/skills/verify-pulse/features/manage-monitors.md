@@ -7,8 +7,9 @@ A signed-in user lists their team's monitors, creates one (name, target URL, int
 - `list-empty` shows a `No monitors yet` empty state when the team has none.
 - `list-populated` shows each monitor's name, target, interval, and `Paused` badge when paused.
 - `create` validates and stores a monitor, then lands on its show page.
+- `create-tcp` stores a TCP monitor with a public `host:port` target. The form then shows `Host and port` instead of `Target URL`, and hides `Expected status` and `Keyword`.
 - `create-validation` redisplays the form with field errors on invalid input.
-- `show` displays target, interval, timeout, expected status, keyword, next check, and an `Active`/`Paused` badge.
+- `show` displays type, target, interval, timeout, next check, and an `Active`/`Paused` badge. For HTTP monitors it also shows expected status and keyword; a TCP monitor omits both.
 - `edit` prefills the form and updates the record.
 - `delete` asks for confirmation in a dialog, then removes the row and returns to the list.
 
@@ -30,6 +31,7 @@ Preconditions:
 - **Open create.** `browser_click` link `New monitor` → heading `New monitor`; textboxes `Name`, `Target URL`, `Keyword (optional)`; spinbuttons `Interval (s)`=60, `Timeout (s)`=10, `Expected status`=200.
 - **Validation failure.** `browser_click` button `Create monitor` with an empty form → the browser's native `required` check blocks submit (Name and Target URL are invalid, no server request). To reach a server-side `FieldError`, submit inputs that pass native checks, such as `Timeout (s)` greater than `Interval (s)`; the exact text is framework-defined.
 - **Create.** Fill `Name`=`Verify monitor`, `Target URL`=`https://example.com`, then `browser_click` `Create monitor` → URL `/monitors/1`, heading `Verify monitor`, badge `Active`, rows show `https://example.com` · `60s` · `10s` · `200` · `—`.
+- **Create a TCP monitor.** On `/monitors/create`, choose `TCP port` in the `Type` select → the `Target URL` textbox becomes `Host and port`, and `Expected status` and `Keyword (optional)` are gone. Fill `Name`=`Verify TCP`, `Host and port`=`pypi.org:443`, submit `Create monitor` → show page reads `Type TCP port`, target `pypi.org:443`, and no expected status row. A loopback or private target such as `10.0.0.1:22` is rejected with an inline error and nothing is saved.
 - **Confirm persistence.** Click `Back to monitors` → the list shows link `Verify monitor` and caption `https://example.com · every 60s`; `sqlite3 "$RUN_DIR/database.sqlite" "select name,target from monitors;"` shows the row.
 - **Edit.** Open `Verify monitor` → `Edit` → change `Name` to `Verify monitor v2`, submit `Save changes` → show page heading reads `Verify monitor v2`.
 - **Delete.** Back on `/monitors`, `browser_click` button `Delete` on the row → dialog `Delete this monitor?` appears; `browser_click` its destructive `Delete forever` button → list returns and `Verify monitor v2` is gone.
@@ -41,4 +43,5 @@ Preconditions:
 - The delete confirmation is an `AlertDialog` with **two** buttons named close to `Delete`/`Cancel`; the destructive confirm is the `Delete forever` button *inside* the dialog footer — re-snapshot while the dialog is open and click that ref, not the row's trigger.
 - Monitor IDs are per-database; `/monitors/1` assumes a fresh scratch DB — read the real URL after create instead of asserting the literal id.
 - `Keyword` is optional and renders as `—` on the show page when empty.
+- The `Type` control is a UI SDK `Select`, not a native `<select>`. Open it with a click on the combobox, then click the option by its role. This is the path the pass used.
 - After delete, re-check `sqlite3` to prove the row is gone — the empty list alone also matches `list-empty`.

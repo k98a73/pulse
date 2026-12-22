@@ -4,7 +4,7 @@ Any visitor — signed in or not — can open `/` and see the Pulse welcome page
 
 ## Sub-features
 
-- `welcome-render` serves a 200 page titled `Pulse` at `/`.
+- `welcome-render` serves a 200 page at `/`. The document title is the framework default `Laravel`.
 - `welcome-footer` shows the Laravel logo image and a `Documentation` external link.
 - `welcome-terrain` renders the animated terrain canvas in WebGPU-capable browsers.
 
@@ -18,11 +18,12 @@ Preconditions:
 
 - Pulse is healthy (Doctor passed). No login needed.
 
-- **Render.** `browser_navigate` to `/`, `browser_snapshot` → page title `Pulse`; footer contains the `Documentation` link and the Laravel logo image.
+- **Render.** `browser_navigate` to `/`, `browser_snapshot` → page title `Laravel`; footer contains the `Documentation` link and the Laravel logo image.
 - **Proof.** Screenshot into `$EVIDENCE_DIR/welcome/` plus the ARIA snapshot. A `curl -s -o /dev/null -w '%{http_code}' /` = 200 transcript is a cheap supplemental artifact.
 
 ## Gotchas
 
 - The terrain uses WebGPU; headless Chromium may leave the canvas blank while the page still renders fine. A blank canvas is **not** a failure — the proof is the 200, title, and footer. Note in evidence whether the canvas painted.
+- The page title is `Laravel`, not `Pulse`. Nothing in the app sets a title, so the framework default shows. Treat a title of `Pulse` as a change to check, not as the expected value.
 - The welcome page has **no login link** — reaching `/login` requires typing the URL, which surprises agents looking for a nav.
 - `/` and `/login` are the public pages (`/login` is guest-only, so signed-in users are redirected away). The planned `/status/<team>` pages do not exist yet — do not map them.

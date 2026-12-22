@@ -21,7 +21,7 @@ Preconditions:
 
 - Logged in as `verify@example.com`; a monitor exists (create `Verify monitor` per `manage-monitors.md`).
 - Use a public target such as `https://example.com`. Loopback and private-network targets are deliberately refused by the check engine.
-- The scratch app can reach the public internet.
+- The scratch app can reach the public internet. In a sandbox whose network allowlist omits the target, use another public host that the allowlist permits, such as `https://pypi.org/`, and say so in the evidence.
 
 - **Empty state.** Immediately after creating the monitor, `browser_snapshot` on `/monitors/{id}` → heading `Recent checks` and text `No checks yet`.
 - **Run the engine.** In the run shell, execute `go run . schedule:run` with the scratch env from `../SKILL.md`. The command may stay busy for most of a minute because sub-minute tasks repeat inside that minute. Expect `run-due-checks` in its output.
@@ -35,6 +35,6 @@ Preconditions:
 - `serve` alone does not sweep monitors. Run `schedule:run` explicitly in the scratch environment. Production runs `schedule:work` (see `docker-entrypoint.sh`); `schedule:run` is the one-shot form this recipe uses.
 - The engine's scheduled task is `run-due-checks`, which runs every 10 seconds without overlap.
 - The unexpected-status error text is `expected status 500, got 200` when the target answers 200.
-- `https://example.com` is the preferred live target because it is public, stable, and already passes monitor validation.
+- `https://example.com` is the preferred live target because it is public, stable, and already passes monitor validation. Where the sandbox blocks it, `https://pypi.org/` (200) passes the same validation and gives the same results.
 - Do not assert exact latency or timestamps. Assert the presence of a status code, a nonnegative latency, and a timestamp consistent with the check row.
 - Loopback test servers do not prove this production path because the engine refuses non-public targets. Automated engine tests cover loopback with a test-only transport.
