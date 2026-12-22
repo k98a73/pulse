@@ -452,6 +452,11 @@ func TestTCPMonitorValidationRejectsNonPublicHostPorts(t *testing.T) {
 		"localhost:6379",
 		"service.internal:5432",
 		"[::1]:80",
+		"exa mple.com:80",
+		"user@example.com:80",
+		"example.com/path:80",
+		"-example.com:80",
+		"example-.com:80",
 	} {
 		client.ActingAs(&user).From("/monitors/create").
 			Post("/monitors", tcpMonitorForm(map[string]string{"target": target})).

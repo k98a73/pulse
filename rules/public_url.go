@@ -46,11 +46,30 @@ type PublicHostPort struct{}
 
 func (PublicHostPort) Validate(_ context.Context, field validation.Field) error {
 	host, port, err := net.SplitHostPort(field.String())
-	if err == nil && isPublicHost(host) && validPort(port) {
+	if err == nil && isPublicHost(host) && validHostname(host) && validPort(port) {
 		return nil
 	}
 
 	return field.Fail("The :attribute field must be a public host and port, such as example.com:443.")
+}
+
+// Names that are not hostnames would be saved and then fail every check.
+func validHostname(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 func validPort(text string) bool {
