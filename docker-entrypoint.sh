@@ -1,6 +1,4 @@
 #!/bin/sh
-# Single-container supervisor: HTTP server + queue worker + scheduler + Reverb.
-# Cloud Run routes traffic to $PORT (8080); Reverb stays on REVERB_PORT.
 set -e
 
 ./app migrate --force
