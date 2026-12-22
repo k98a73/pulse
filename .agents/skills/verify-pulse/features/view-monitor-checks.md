@@ -32,7 +32,9 @@ Preconditions:
 
 ## Gotchas
 
-- `serve` alone does not sweep monitors. Run `schedule:run` (or the deployment's scheduler loop) explicitly in the scratch environment.
+- `serve` alone does not sweep monitors. Run `schedule:run` explicitly in the scratch environment. Production runs `schedule:work` (see `docker-entrypoint.sh`); `schedule:run` is the one-shot form this recipe uses.
+- The engine's scheduled task is `run-due-checks`, which runs every 10 seconds without overlap.
+- The unexpected-status error text is `expected status 500, got 200` when the target answers 200.
 - `https://example.com` is the preferred live target because it is public, stable, and already passes monitor validation.
 - Do not assert exact latency or timestamps. Assert the presence of a status code, a nonnegative latency, and a timestamp consistent with the check row.
 - Loopback test servers do not prove this production path because the engine refuses non-public targets. Automated engine tests cover loopback with a test-only transport.
