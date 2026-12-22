@@ -348,3 +348,22 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因: `laraveltest.RefreshDatabase` は `.env` の `DATABASE_URL` を使う。PostgreSQL では同じサーバー上に `<DB名>_test_N` という複製を作り、実行後も残す。元のデータベースのデータは変更しない。
 - 対処: `DATABASE_URL=sqlite:storage/database.sqlite go test ./...` で実行する。
 - 良かった点: SQLite は NUL を含む文字列を保存できるため、PostgreSQL の拒否は SQLite のテストでは再現しない。複製 DB で実行したことで、この差が分かった。
+
+## 本番判定のコマンドは非対話で実行できない（`APP_ENV` を指定する）
+
+- 症状: `go run . migrate` が「The application is in production.」で止まり、`Command cancelled.` で終了した。
+- 原因: 確認プロンプトに答えられないと、本番環境ではコマンドを中止する。
+- 対処: ローカルで試すときは `APP_ENV=local go run . migrate -n` のように `APP_ENV` と `-n`（`--no-interaction`）を付ける。
+- 良かった点: 本番で誤ってマイグレーションが走らないよう、既定で安全側に倒れている。
+
+## `key:generate` は `.env` を書き換える
+
+- 症状: 開発サーバーを起動すると `crypt: no application encryption key has been specified` で 500 になった。
+- 対処: `go run . key:generate -n` を実行すると `.env` に `APP_KEY` が書き込まれる。`.env` は gitignore されているが、確認後に不要なら削除する。
+- 良かった点: エラーメッセージに次に打つコマンドが書いてあり、そのまま解決できた。
+
+## 検証用ユーザーのパスワードは bcrypt の `$2a$` ハッシュを直接入れられる
+
+- 症状: シードされたユーザーのパスワードは乱数で、ブラウザで検証するためのログイン情報がなかった。
+- 対処: `golang.org/x/crypto/bcrypt` で一時的にハッシュを作り、DB の `users.password` を更新した。ハッシュ生成用の一時ディレクトリは後で削除した。
+- メモ: フレームワークの `hash.Make` は `$2y$` を作るが、ログイン検証は `$2a$` でも通った。

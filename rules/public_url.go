@@ -2,8 +2,10 @@ package rules
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"go.laravel.com/validation"
@@ -25,7 +27,11 @@ func isPublicURL(text string) bool {
 		return false
 	}
 
-	host := strings.TrimSuffix(strings.ToLower(target.Hostname()), ".")
+	return isPublicHost(target.Hostname())
+}
+
+func isPublicHost(name string) bool {
+	host := strings.TrimSuffix(strings.ToLower(name), ".")
 	if host == "" || isLocalHostname(host) {
 		return false
 	}
@@ -34,6 +40,23 @@ func isPublicURL(text string) bool {
 	}
 
 	return strings.Contains(host, ".")
+}
+
+type PublicHostPort struct{}
+
+func (PublicHostPort) Validate(_ context.Context, field validation.Field) error {
+	host, port, err := net.SplitHostPort(field.String())
+	if err == nil && isPublicHost(host) && validPort(port) {
+		return nil
+	}
+
+	return field.Fail("The :attribute field must be a public host and port, such as example.com:443.")
+}
+
+func validPort(text string) bool {
+	port, err := strconv.ParseUint(text, 10, 16)
+
+	return err == nil && port > 0
 }
 
 func isLocalHostname(host string) bool {

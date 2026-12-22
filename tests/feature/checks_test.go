@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,6 +32,20 @@ func serve(t *testing.T, status int, body string) *httptest.Server {
 	return server
 }
 
+var testDialer checks.Dialer = (&net.Dialer{}).DialContext
+
+func listenTCP(t *testing.T) string {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+
+	return listener.Addr().String()
+}
+
 func dueMonitor(client *laraveltest.Client, target string, states ...func(*factory.Faker, *models.Monitor)) models.Monitor {
 	return client.Create(factories.Monitor.State(append([]func(*factory.Faker, *models.Monitor){
 		func(_ *factory.Faker, monitor *models.Monitor) {
@@ -43,7 +58,7 @@ func dueMonitor(client *laraveltest.Client, target string, states ...func(*facto
 func runDueChecks(t *testing.T, client *laraveltest.Client) {
 	t.Helper()
 
-	if err := checks.RunDueChecksWithTransport(client.Context(), http.DefaultTransport); err != nil {
+	if err := checks.RunDueChecksWith(client.Context(), http.DefaultTransport, testDialer); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -419,5 +434,71 @@ func TestRunDueChecksDoesNotOverwriteANewerSchedule(t *testing.T) {
 	}
 	if updated.NextCheckAt == nil || !updated.NextCheckAt.Equal(newerSchedule) {
 		t.Errorf("expected next_check_at %v, got %v", newerSchedule, updated.NextCheckAt)
+	}
+}
+
+func TestRunDueChecksStoresASuccessfulTCPCheck(t *testing.T) {
+	// Given: a due tcp monitor whose port accepts connections.
+	client := tests.New(t).FreezeSecond()
+	address := listenTCP(t)
+	monitor := dueMonitor(client, address, func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeTCP
+	})
+
+	// When: the sweep runs.
+	runDueChecks(t, client)
+
+	// Then: an ok check is stored without a status code, and the next check is scheduled.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 1 || !found[0].Ok || found[0].Error != nil {
+		t.Fatalf("expected one ok check, got %+v", found)
+	}
+	if found[0].StatusCode != nil {
+		t.Errorf("expected no status_code for tcp, got %d", *found[0].StatusCode)
+	}
+}
+
+func TestRunDueChecksFailsWhenTheTCPPortRefusesConnections(t *testing.T) {
+	// Given: a due tcp monitor whose port has no listener.
+	client := tests.New(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	listener.Close()
+	monitor := dueMonitor(client, address, func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeTCP
+	})
+
+	// When: the sweep runs.
+	runDueChecks(t, client)
+
+	// Then: the check fails and stores the dial error.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 1 || found[0].Ok || found[0].Error == nil {
+		t.Fatalf("expected one failed check with an error, got %+v", found)
+	}
+}
+
+func TestRunDueChecksRejectsANonPublicTCPTarget(t *testing.T) {
+	// Given: a due tcp monitor whose stored target bypasses input validation and points at a loopback listener.
+	client := tests.New(t)
+	monitor := dueMonitor(client, listenTCP(t), func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeTCP
+	})
+
+	// When: the production sweep runs without the test dialer.
+	if err := checks.RunDueChecks(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: the connection is refused before dialing and recorded as a failed check.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 1 || found[0].Ok {
+		t.Fatalf("expected one failed check, got %+v", found)
+	}
+	if found[0].Error == nil || !strings.Contains(*found[0].Error, "public address") {
+		t.Errorf("expected non-public-address error, got %v", found[0].Error)
 	}
 }

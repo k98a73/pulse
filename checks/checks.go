@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -18,11 +19,13 @@ import (
 	"app/models"
 )
 
+type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
+
 func RunDueChecks(ctx context.Context) error {
-	return RunDueChecksWithTransport(ctx, publicHTTPTransport)
+	return RunDueChecksWith(ctx, publicHTTPTransport, dialPublic)
 }
 
-func RunDueChecksWithTransport(ctx context.Context, transport http.RoundTripper) error {
+func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dialer) error {
 	due, err := model.Query[models.Monitor]().
 		WhereEq("is_paused", false).
 		WhereLe("next_check_at", date.Now(ctx)).
@@ -35,25 +38,39 @@ func RunDueChecksWithTransport(ctx context.Context, transport http.RoundTripper)
 
 	// Returning a monitor's error to task.Map would cancel every other team's checks.
 	failures, err := task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (error, error) {
-		return run(ctx, monitor, transport), nil
+		return run(ctx, monitor, transport, dial), nil
 	})
 
 	return errors.Join(err, errors.Join(failures...))
 }
 
-func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper) error {
+func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, dial Dialer) error {
 	started := time.Now()
-	checkedAt := date.Now(ctx)
+	check := models.Check{
+		MonitorID: monitor.ID,
+		CheckedAt: date.Now(ctx),
+	}
+	if monitor.Type == models.MonitorTypeTCP {
+		check = probeTCP(ctx, monitor, dial, check)
+	} else {
+		check = probeHTTP(ctx, monitor, transport, check)
+	}
+	check.LatencyMS = time.Since(started).Milliseconds()
 
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &check); err != nil {
+			return err
+		}
+
+		return advanceSchedule(ctx, monitor)
+	})
+}
+
+func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {
 	res, requestErr := httpclient.Timeout(requestTimeout(monitor.TimeoutSeconds)).
 		Transport(transport).
 		Get(ctx, monitor.Target)
 
-	check := models.Check{
-		MonitorID: monitor.ID,
-		CheckedAt: checkedAt,
-		LatencyMS: time.Since(started).Milliseconds(),
-	}
 	switch {
 	case requestErr != nil:
 		check.Error = new(storableError(requestErr))
@@ -68,13 +85,24 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		check.StatusCode = new(int64(res.Status))
 	}
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Create(ctx, &check); err != nil {
-			return err
-		}
+	return check
+}
 
-		return advanceSchedule(ctx, monitor)
-	})
+// A TCP monitor only proves that the port accepts a connection.
+func probeTCP(ctx context.Context, monitor models.Monitor, dial Dialer, check models.Check) models.Check {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout(monitor.TimeoutSeconds))
+	defer cancel()
+
+	conn, err := dial(ctx, "tcp", monitor.Target)
+	if err != nil {
+		check.Error = new(storableError(err))
+
+		return check
+	}
+	conn.Close()
+	check.Ok = true
+
+	return check
 }
 
 // Rows saved before the form capped the timeout may still hold larger values.

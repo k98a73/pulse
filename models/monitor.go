@@ -2,7 +2,10 @@ package models
 
 import "time"
 
-const MonitorTypeHTTP = "http"
+const (
+	MonitorTypeHTTP = "http"
+	MonitorTypeTCP  = "tcp"
+)
 
 const (
 	MaxTargetLength    = 2048
