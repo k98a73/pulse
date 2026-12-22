@@ -1,6 +1,8 @@
 package monitors
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 
 	"go.laravel.com/date"
@@ -69,11 +71,34 @@ func Store(r *web.Request) *web.Response {
 		Keyword:         form.Keyword,
 		NextCheckAt:     &now,
 	}
-	if err := model.Create(r, &monitor); err != nil {
+	if err := createWithinTeamLimit(r, &monitor); err != nil {
 		return web.Fail(err)
 	}
 
 	return web.RedirectRoute("monitors.show", "monitor", &monitor)
+}
+
+// The check engine shares its workers across teams, so one team's count is bounded.
+func createWithinTeamLimit(ctx context.Context, monitor *models.Monitor) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Concurrent creates would otherwise all pass the count.
+		if _, err := model.Query[models.Team]().WhereEq("id", monitor.TeamID).LockForUpdate().First(ctx); err != nil {
+			return err
+		}
+
+		count, err := model.Query[models.Monitor]().WhereEq("team_id", monitor.TeamID).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if count >= models.MaxMonitorsPerTeam {
+			var invalid validation.Errors
+			invalid.Add("monitors", fmt.Sprintf("Your team already has the maximum of %d monitors.", models.MaxMonitorsPerTeam))
+
+			return &web.InputError{Fields: invalid}
+		}
+
+		return model.Create(ctx, monitor)
+	})
 }
 
 func Show(r *web.Request) *web.Response {

@@ -102,6 +102,8 @@ export default function MonitorForm({ action, method, monitor, submitLabel }: Pr
                         <FieldError>{errors.keyword}</FieldError>
                     </Field>
 
+                    <FieldError>{errors.monitors}</FieldError>
+
                     <div className="flex items-center gap-3">
                         <Button type="submit" disabled={processing}>
                             {submitLabel}

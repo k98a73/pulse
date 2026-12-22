@@ -8,6 +8,7 @@ const (
 	MaxTargetLength    = 2048
 	MaxIntervalSeconds = 86400
 	MaxTimeoutSeconds  = 60
+	MaxMonitorsPerTeam = 50
 )
 
 type Monitor struct {

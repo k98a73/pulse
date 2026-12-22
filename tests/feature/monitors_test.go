@@ -373,3 +373,31 @@ func TestMonitorValidationEnforcesUpperBounds(t *testing.T) {
 		AssertRedirectContains("/monitors/")
 	client.AssertDatabaseCount("monitors", 1)
 }
+
+func TestTeamsCannotRegisterMoreMonitorsThanTheLimit(t *testing.T) {
+	// Given: a team one short of the limit, and another team already at it.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	other := client.Create(factories.User)
+	client.CreateMany(models.MaxMonitorsPerTeam, factories.Monitor.For(*other.Team, "team"))
+	own := client.CreateMany(models.MaxMonitorsPerTeam-1,
+		factories.Monitor.For(*user.Team, "team").State(factories.Paused))
+
+	// When: they register the last allowed monitor.
+	// Then: it is saved, unaffected by the other team's count.
+	client.ActingAs(&user).Post("/monitors", monitorForm(nil)).AssertRedirectContains("/monitors/")
+
+	// When: they register one more.
+	// Then: it is rejected, paused monitors included in the count.
+	client.ActingAs(&user).From("/monitors/create").
+		Post("/monitors", monitorForm(nil)).
+		AssertRedirectBack().
+		AssertInvalid("monitors")
+	client.AssertDatabaseCount("monitors", 2*models.MaxMonitorsPerTeam)
+
+	// When: they edit an existing monitor while at the limit.
+	// Then: the update still succeeds.
+	client.ActingAs(&user).
+		Put(client.Route("monitors.update", "monitor", &own[0]), monitorForm(nil)).
+		AssertRedirectToRoute("monitors.show", "monitor", &own[0])
+}
