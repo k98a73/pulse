@@ -23,13 +23,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/* \
     && useradd -r -u 10001 app
 WORKDIR /app
-COPY --from=app /out/app ./app
-COPY public ./public
-COPY --from=assets /build/public/build ./public/build
-COPY docker-entrypoint.sh ./docker-entrypoint.sh
+# A recursive chown would copy every file into one more layer to push.
+COPY --chown=app:app --from=app /out/app ./app
+COPY --chown=app:app public ./public
+COPY --chown=app:app --from=assets /build/public/build ./public/build
+COPY --chown=app:app --chmod=755 docker-entrypoint.sh ./docker-entrypoint.sh
 RUN mkdir -p storage/framework/sessions storage/logs \
-    && chmod +x docker-entrypoint.sh \
-    && chown -R app:app /app
+    && chown app:app . \
+    && chown -R app:app storage
 USER app
 
 ENV SERVER_HOST=0.0.0.0 \
