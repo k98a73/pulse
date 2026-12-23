@@ -14,11 +14,16 @@ interface Props {
 
 export default function Show({ monitor, checks }: Props) {
     const rows: [string, string][] = [
+        ['Type', monitor.type === 'tcp' ? 'TCP port' : 'HTTP(S)'],
         ['Target', monitor.target],
         ['Interval', `${monitor.interval_seconds}s`],
         ['Timeout', `${monitor.timeout_seconds}s`],
-        ['Expected status', String(monitor.expected_status)],
-        ['Keyword', monitor.keyword ?? '—'],
+        ...(monitor.type === 'tcp'
+            ? []
+            : ([
+                  ['Expected status', String(monitor.expected_status)],
+                  ['Keyword', monitor.keyword ?? '—'],
+              ] as [string, string][])),
         ['Next check', monitor.next_check_at ? new Date(monitor.next_check_at).toLocaleString() : '—'],
     ];
 

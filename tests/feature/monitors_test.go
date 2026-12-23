@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 func monitorForm(overrides map[string]string) url.Values {
 	form := url.Values{
+		"type":             {"http"},
 		"name":             {"Production site"},
 		"target":           {"https://example.com"},
 		"interval_seconds": {"60"},
@@ -400,4 +402,97 @@ func TestTeamsCannotRegisterMoreMonitorsThanTheLimit(t *testing.T) {
 	client.ActingAs(&user).
 		Put(client.Route("monitors.update", "monitor", &own[0]), monitorForm(nil)).
 		AssertRedirectToRoute("monitors.show", "monitor", &own[0])
+}
+
+func tcpMonitorForm(overrides map[string]string) url.Values {
+	base := map[string]string{
+		"type":            models.MonitorTypeTCP,
+		"target":          "example.com:443",
+		"expected_status": "",
+	}
+	maps.Copy(base, overrides)
+
+	return monitorForm(base)
+}
+
+func TestUsersCanRegisterATCPMonitor(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	// When: they submit a tcp monitor without an expected status or keyword.
+	// Then: the monitor is saved as tcp with its host and port.
+	client.ActingAs(&user).
+		Post("/monitors", tcpMonitorForm(map[string]string{"keyword": "ignored"})).
+		AssertRedirectContains("/monitors/")
+
+	client.AssertDatabaseHas("monitors", db.Values{
+		"team_id": user.TeamID,
+		"type":    "tcp",
+		"target":  "example.com:443",
+		"keyword": nil,
+	})
+}
+
+func TestTCPMonitorValidationRejectsNonPublicHostPorts(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	// When: they submit tcp targets that are not a public host and port.
+	// Then: each one is rejected and nothing is saved.
+	for _, target := range []string{
+		"example.com",
+		"example.com:0",
+		"example.com:65536",
+		"example.com:https",
+		"https://example.com:443",
+		"127.0.0.1:22",
+		"10.0.0.1:5432",
+		"localhost:6379",
+		"service.internal:5432",
+		"[::1]:80",
+		"exa mple.com:80",
+		"user@example.com:80",
+		"example.com/path:80",
+		"-example.com:80",
+		"example-.com:80",
+	} {
+		client.ActingAs(&user).From("/monitors/create").
+			Post("/monitors", tcpMonitorForm(map[string]string{"target": target})).
+			AssertRedirectBack().
+			AssertInvalid("target")
+	}
+
+	client.AssertDatabaseCount("monitors", 0)
+}
+
+func TestHTTPMonitorStillRequiresAnExpectedStatus(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	// When: they submit an http monitor without an expected status.
+	// Then: the form is rejected.
+	client.ActingAs(&user).From("/monitors/create").
+		Post("/monitors", monitorForm(map[string]string{"expected_status": ""})).
+		AssertRedirectBack().
+		AssertInvalid("expected_status")
+
+	client.AssertDatabaseCount("monitors", 0)
+}
+
+func TestMonitorValidationRejectsAnUnknownType(t *testing.T) {
+	// Given: a logged-in user.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+
+	// When: they submit a monitor with a type the app does not check.
+	// Then: the type is rejected.
+	client.ActingAs(&user).From("/monitors/create").
+		Post("/monitors", monitorForm(map[string]string{"type": "ping"})).
+		AssertRedirectBack().
+		AssertInvalid("type")
+
+	client.AssertDatabaseCount("monitors", 0)
 }

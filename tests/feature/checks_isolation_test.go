@@ -77,7 +77,7 @@ func TestRunDueChecksStripsNULBytesFromTheStoredError(t *testing.T) {
 	}
 
 	// When: the sweep runs.
-	if err := checks.RunDueChecksWithTransport(client.Context(), transport); err != nil {
+	if err := checks.RunDueChecksWith(client.Context(), transport, testDialer); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +116,7 @@ func TestRunDueChecksKeepsCheckingWhenOneResultCannotBeSaved(t *testing.T) {
 	}
 
 	// When: the sweep runs.
-	err := checks.RunDueChecksWithTransport(client.Context(), http.DefaultTransport)
+	err := checks.RunDueChecksWith(client.Context(), http.DefaultTransport, testDialer)
 
 	// Then: the failure is reported, and every healthy monitor is still checked.
 	if err == nil {

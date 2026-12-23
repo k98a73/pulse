@@ -18,6 +18,7 @@ import (
 )
 
 type MonitorForm struct {
+	Type            string  `json:"type"`
 	Name            string  `json:"name"`
 	Target          string  `json:"target"`
 	IntervalSeconds int64   `json:"interval_seconds"`
@@ -26,14 +27,32 @@ type MonitorForm struct {
 	Keyword         *string `json:"keyword"`
 }
 
+// Keywords only apply to http checks, so a tcp monitor never keeps one.
+func (f *MonitorForm) storedKeyword() *string {
+	if f.Type != models.MonitorTypeHTTP {
+		return nil
+	}
+
+	return f.Keyword
+}
+
 func (f *MonitorForm) Rules() validation.Rules {
+	isHTTP := f.Type == models.MonitorTypeHTTP
+	isTCP := f.Type == models.MonitorTypeTCP
+
 	return validation.For(f,
+		rule.Field(&f.Type, rule.Required, rule.In(models.MonitorTypeHTTP, models.MonitorTypeTCP)),
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
-		rule.Field(&f.Target, rule.Required, rule.Max(models.MaxTargetLength), rule.URL, rules.PublicURL{}),
+		rule.Field(&f.Target,
+			rule.Required,
+			rule.Max(models.MaxTargetLength),
+			rule.When(isHTTP, rule.URL, rules.PublicURL{}),
+			rule.When(isTCP, rules.PublicHostPort{}),
+		),
 		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30), rule.Max(models.MaxIntervalSeconds)),
 		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(min(f.IntervalSeconds, models.MaxTimeoutSeconds))),
-		rule.Field(&f.ExpectedStatus, rule.Required, rule.Between(100, 599)),
-		rule.Field(&f.Keyword, rule.Max(255)),
+		rule.Field(&f.ExpectedStatus, rule.When(isHTTP, rule.Required, rule.Between(100, 599))),
+		rule.Field(&f.Keyword, rule.When(isHTTP, rule.Max(255))),
 	)
 }
 
@@ -63,12 +82,12 @@ func Store(r *web.Request) *web.Response {
 	monitor := models.Monitor{
 		TeamID:          models.CurrentUser(r).TeamID,
 		Name:            form.Name,
-		Type:            models.MonitorTypeHTTP,
+		Type:            form.Type,
 		Target:          form.Target,
 		IntervalSeconds: form.IntervalSeconds,
 		TimeoutSeconds:  form.TimeoutSeconds,
 		ExpectedStatus:  form.ExpectedStatus,
-		Keyword:         form.Keyword,
+		Keyword:         form.storedKeyword(),
 		NextCheckAt:     &now,
 	}
 	if err := createWithinTeamLimit(r, &monitor); err != nil {
@@ -142,12 +161,13 @@ func Update(r *web.Request) *web.Response {
 
 	now := date.Now(r)
 	if err := model.Update(r, &monitor, db.Values{
+		"type":             form.Type,
 		"name":             form.Name,
 		"target":           form.Target,
 		"interval_seconds": form.IntervalSeconds,
 		"timeout_seconds":  form.TimeoutSeconds,
 		"expected_status":  form.ExpectedStatus,
-		"keyword":          form.Keyword,
+		"keyword":          form.storedKeyword(),
 		"next_check_at":    db.Raw("case when is_paused then next_check_at else ? end", now),
 	}); err != nil {
 		return web.Fail(err)
