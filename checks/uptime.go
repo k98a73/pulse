@@ -11,13 +11,10 @@ import (
 	"app/models"
 )
 
-// Raw checks older than this are deleted; their tallies live on in uptime_daily.
 const checkRetention = 90 * 24 * time.Hour
 
-// RollUpAndPrune runs nightly. Every day whose checks are about to be pruned is
-// tallied first, including days a failed earlier run skipped, so pruning never
-// deletes checks that were not yet tallied. Pruning covers whole days only, so
-// a day is never tallied after part of it is gone.
+// RollUpAndPrune tallies every day about to be pruned before pruning it, so no
+// check is deleted before it is counted.
 func RollUpAndPrune(ctx context.Context) error {
 	now := date.Now(ctx).UTC()
 	yesterday := utcMidnight(now).AddDate(0, 0, -1)
@@ -48,7 +45,6 @@ func utcMidnight(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// RollUpDay recomputes the tally for each monitor's checks on the UTC day, so running it again replaces rather than adds.
 func RollUpDay(ctx context.Context, day time.Time) error {
 	start := utcMidnight(day)
 	end := start.AddDate(0, 0, 1)
