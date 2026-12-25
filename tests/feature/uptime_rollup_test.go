@@ -195,12 +195,35 @@ func TestRollUpAndPruneTalliesYesterdayBeforePruningOldChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Then: yesterday is tallied, and only the yesterday check remains as a raw check.
+	// Then: both days are tallied, and only the yesterday check remains as a raw check.
 	rows := uptimeRows(t, client, monitor)
-	if len(rows) != 1 || rows[0].TotalCount != 1 || rows[0].OKCount != 1 {
-		t.Errorf("expected yesterday tallied as ok 1 total 1, got %+v", rows)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 tallied days, got %+v", rows)
 	}
 	if got := checkCount(t, client); got != 1 {
 		t.Errorf("expected 1 raw check left, got %d", got)
+	}
+}
+
+func TestRollUpAndPruneTalliesDaysAMissedRunLeftBehindBeforePruning(t *testing.T) {
+	// Given: a check from 95 days ago whose day was never tallied because an earlier nightly run failed.
+	client := tests.New(t).FreezeSecond()
+	team := client.Create(factories.Team)
+	monitor := client.Create(factories.Monitor.For(team, "team"))
+	missed := utcMidnight(client.Now()).AddDate(0, 0, -95)
+	addCheck(client, monitor, missed.Add(time.Hour), false)
+
+	// When: the nightly task runs.
+	if err := checks.RollUpAndPrune(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: the missed day is tallied before its raw check is pruned.
+	rows := uptimeRows(t, client, monitor)
+	if len(rows) != 1 || rows[0].TotalCount != 1 || rows[0].OKCount != 0 {
+		t.Fatalf("expected missed day tallied as ok 0 total 1, got %+v", rows)
+	}
+	if got := checkCount(t, client); got != 0 {
+		t.Errorf("expected the old check pruned, got %d left", got)
 	}
 }
