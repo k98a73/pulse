@@ -453,3 +453,11 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - `httpclienttest` の fake は、`httpclient` 経由の通信を広く捕まえる。ping の URL を指定して `AssertSent` / `AssertNotSent` で確かめる方が安全。`AssertNothingSent` は他の通信でも失敗する。
 - `queue` の既定は `database`。DATABASE_URL があっても `QUEUE_CONNECTION=sync` にすれば、キューに積まれた処理は dispatch 時に同期実行される。worker を持たない構成では、積んだ処理が消えずに即時実行されるかどうかを確認すること。framework が自動で queue するもの (mail の `Queue`、notification の `Queue`、queued listener) は、使っていなければ影響しない。
 - `laraveltest` の `Env` で環境変数を上書きすると、認証なし・誤トークン・未設定の拒否を同じ test 内で確かめられる。
+
+## `Online()` の索引作成が PostgreSQL で止まる（migrator の lock と並行作成が衝突）
+
+- 症状: `schema.Alter(...).Index("checked_at").Online()` を入れた migration が、PostgreSQL で永久に待った。テストの初期化（`tests.New` の `Fresh`）でも同じ migration で止まり、テストが 10 分で panic した。
+- 原因: 再現した状態では、migrator が migration の lock 用トランザクション（`pg_advisory_xact_lock`）を migration の実行中ずっと開けたままにしていた。`create index concurrently` は、開いているトランザクションが終わるまで待つ。そのため待ちが解けなかった。`NoTransaction: true` を付けても同じで、待ちは解けなかった。
+- 対処: `.Online()` と `NoTransaction` を外し、通常の索引作成に戻した。その代わり、作成中は `checks` への書き込みが待つ。本番の `checks` が大きくなったら、索引を別の手順で作ることを検討する。
+- 気づき方: `pg_stat_activity` で「idle in transaction」と `create index concurrently` の wait_event（virtualxid）を見て分かった。ローカルでは PostgreSQL 16 を非 root ユーザーで起動して再現した。
+- 注意: `docs/schema.md` の説明どおり `NoTransaction` を付ける方法は、この migrator では止まった。本番で `migrate` を実行したときも同じになる可能性があるため、確認せずに `Online()` を使わないこと。
