@@ -383,3 +383,60 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 注意: ドキュメントでは `Upsert` の一意キー列には一意インデックスが必要とされている。このため `table.Unique("monitor_id", "date")` をマイグレーションに入れた。
 - 気づき方: `Date` 型の列に `time.Time` を入れて読み戻せるかは、テストで実際に読み出して確かめた。
 - 良かった点: モデルの `TableName()` を実装すると `UptimeDaily` を `uptime_daily` にできる。規約どおりの複数形（`uptime_dailies`）にならないので、既存テーブル名に合わせる場合は必ず書く。
+
+## 大きいテーブルへの index 追加と migration の巻き戻し（K98-69）
+
+`checks` テーブルの `checked_at` に単独 index を追加した記録。
+
+### 背景
+
+- go.laravel.com v0.4.0。`checks` の既存 index は `(monitor_id, checked_at)` だけで、`checked_at` だけで絞る日次集計と保持期間の削除には効かない
+- 0006 の migration は main に入っており、本番にも適用済みとみなした。そのため既存の migration は編集せず、新しい migration `0001_01_01_000008_add_checked_at_index_to_checks_table` を追加した
+
+### 全体の流れ
+
+1. 0006 が適用済みかを確認し、新規 migration にすると決めた
+2. `schema.Alter` で `table.Index("checked_at").Online()` を書き、`migrations.All` に `NoTransaction: true` 付きで登録した
+3. SQLite の一時 DB で migrate し、EXPLAIN QUERY PLAN を変更前後で比べた
+
+### ハマりポイントと確認した事実
+
+#### 1. Down も rollback もない
+
+`docs/migrations.md` に「Migrations only run forward: there's no `down` function or rollback command.」とある。`db/migrate.go` にも巻き戻し機能はない。
+原因: framework v0.4.0 の設計。本番のデータ損失を避けるため、巻き戻しではなく新しい前進の migration で直す方針。
+対処: Down は作れなかった。巻き戻しが必要なら新しい migration で `DROP INDEX` するか、手動で `DROP INDEX` する。
+
+#### 2. 大きいテーブルへの index 追加は Online() と NoTransaction が要る
+
+`docs/schema.md` の「Changing large tables」では、PostgreSQL で `CREATE INDEX` は構築中に書き込みをブロックするとある。`.Online()` で `CREATE INDEX CONCURRENTLY` になり、トランザクション内では実行できないため、`migrations.All` の登録に `NoTransaction: true` が要る。
+対処: `table.Index("checked_at").Online()` と `NoTransaction: true` を付けた。SQLite では `.Online()` は無視される。
+
+#### 3. CONCURRENTLY が失敗すると INVALID な index が残り得る
+
+`NoTransaction` の migration は、成功したときだけ migrations テーブルに記録される（`db/migrate.go` の `run`）。途中で失敗すると INVALID な index が残る可能性があり、再実行前に手動で DROP が要る可能性がある。
+注意: PostgreSQL では未検証。ここに書いたのは framework のソースと docs から読み取った内容だけ。
+
+### 確認した EXPLAIN（SQLite のみ）
+
+- stats ありでは、範囲クエリは追加前後とも複合 index の skip-scan を選んだ。`MIN(checked_at)` と `DELETE` は新 index を使った。
+- stats なしでは、追加前は範囲クエリと `DELETE` が `SCAN` になり、追加後は新 index の `SEARCH` になった。
+- つまり SQLite の結果は stats の有無で変わる。PostgreSQL での効果は未確認。
+
+### 記事化するときの切り口候補
+
+- 「framework が Down を持たないとき、大きいテーブルの index 変更をどう安全に進めるか」
+- 「NoTransaction と Online() の組み合わせと、失敗時に残る INVALID index の扱い」
+
+### 掲載時の注意
+
+- 本番の接続情報、プロジェクト ID、メールアドレスは書いていない
+
+## スケジュールタスクの失敗はどこに届くか（K98-69）
+
+- 症状: 夜間タスクが失敗したとき、PR レポートで「通知がない」と書いた。framework のソースを読むと誤りだった。
+- 確認した事実: `schedule.Run` は error を返したタスクを `reportFailure` に渡す。アプリの `Errors.Report` は `web.Kernel.Report` 経由で呼ばれ、`reportError` が Sentry に送る。
+- 注意: `Kernel.Report` は `isFault` を通ったエラーだけを報告する。`StatusOf` は装飾のない error を 500 とみなすため、DB エラーは報告される。`web.Abort` で選んだ 4xx や、原因のない `*web.Error` は報告されない。
+- 気づき方: レポートの指摘は「framework が通知しない」という推測だった。`go mod download go.laravel.com@v0.4.0` でソースを取り、`scope.go` と `web/error.go` を読んで確かめた。
+- 良かった点: 失敗通知の仕組みを新しく作らずに済んだ。Sentry の issue アラートが有効かどうかは、コードからは分からない。
+- 本番 DB の PostgreSQL 固有の挙動は、CI の PostgreSQL ジョブで確かめる。ローカルに PostgreSQL がない環境では、この検証は未了のままになる。
