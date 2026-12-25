@@ -13,30 +13,44 @@ import (
 
 const checkRetention = 90 * 24 * time.Hour
 
-// RollUpAndPrune tallies every day about to be pruned before pruning it, so no
-// check is deleted before it is counted.
+// RollUpAndPrune tallies every day since the last tallied day, through yesterday,
+// then deletes checks older than the retention window. Tallying first means a
+// missed run is filled in on the next night, and no check is deleted uncounted.
 func RollUpAndPrune(ctx context.Context) error {
 	now := date.Now(ctx).UTC()
 	yesterday := utcMidnight(now).AddDate(0, 0, -1)
 
-	if err := RollUpDay(ctx, yesterday); err != nil {
+	from, ok, err := firstDayToTally(ctx)
+	if err != nil || !ok {
 		return err
 	}
-
-	cutoffDay := utcMidnight(now.Add(-checkRetention))
-	oldest, err := db.Table("checks").Min[*time.Time](ctx, "checked_at")
-	if err != nil {
-		return err
-	}
-	if oldest != nil {
-		for day := utcMidnight(*oldest); day.Before(cutoffDay); day = day.AddDate(0, 0, 1) {
-			if err := RollUpDay(ctx, day); err != nil {
-				return err
-			}
+	for day := from; !day.After(yesterday); day = day.AddDate(0, 0, 1) {
+		if err := RollUpDay(ctx, day); err != nil {
+			return err
 		}
 	}
 
-	return PruneChecksBefore(ctx, cutoffDay)
+	// Cut at a whole day: deleting part of a day would make a later re-tally undercount it.
+	return pruneChecksBefore(ctx, utcMidnight(now.Add(-checkRetention)))
+}
+
+// firstDayToTally starts at the latest tallied day, which is re-tallied for safety. Days before it
+// were tallied in order, so nothing earlier is missing.
+func firstDayToTally(ctx context.Context) (time.Time, bool, error) {
+	latest, err := db.Table("uptime_daily").Max[*time.Time](ctx, "date")
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if latest != nil {
+		return utcMidnight(*latest), true, nil
+	}
+
+	oldest, err := db.Table("checks").Min[*time.Time](ctx, "checked_at")
+	if err != nil || oldest == nil {
+		return time.Time{}, false, err
+	}
+
+	return utcMidnight(*oldest), true, nil
 }
 
 func utcMidnight(t time.Time) time.Time {
@@ -87,11 +101,7 @@ func RollUpDay(ctx context.Context, day time.Time) error {
 	})
 }
 
-func PruneChecks(ctx context.Context) error {
-	return PruneChecksBefore(ctx, utcMidnight(date.Now(ctx).Add(-checkRetention)))
-}
-
-func PruneChecksBefore(ctx context.Context, cutoff time.Time) error {
+func pruneChecksBefore(ctx context.Context, cutoff time.Time) error {
 	_, err := model.Query[models.Check]().
 		WhereLt("checked_at", cutoff).
 		Delete(ctx)

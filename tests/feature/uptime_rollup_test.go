@@ -143,7 +143,7 @@ func TestRollUpDayIsIdempotentAndReplacesCountsInsteadOfAdding(t *testing.T) {
 	}
 }
 
-func TestPruneChecksDeletesChecksOlderThanNinetyDays(t *testing.T) {
+func TestRollUpAndPruneDeletesChecksOlderThanNinetyDays(t *testing.T) {
 	// Given: a check 91 days old, one exactly 90 days old, and one from today.
 	client := tests.New(t).FreezeSecond()
 	team := client.Create(factories.Team)
@@ -152,8 +152,8 @@ func TestPruneChecksDeletesChecksOlderThanNinetyDays(t *testing.T) {
 	addCheck(client, monitor, client.Now().Add(-90*24*time.Hour), true)
 	addCheck(client, monitor, client.Now(), true)
 
-	// When: old checks are pruned.
-	if err := checks.PruneChecks(client.Context()); err != nil {
+	// When: the nightly task runs.
+	if err := checks.RollUpAndPrune(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -163,15 +163,15 @@ func TestPruneChecksDeletesChecksOlderThanNinetyDays(t *testing.T) {
 	}
 }
 
-func TestPruneChecksWithNoOldChecksDeletesNothing(t *testing.T) {
+func TestRollUpAndPruneWithNoOldChecksDeletesNothing(t *testing.T) {
 	// Given: a monitor whose only check is recent.
 	client := tests.New(t).FreezeSecond()
 	team := client.Create(factories.Team)
 	monitor := client.Create(factories.Monitor.For(team, "team"))
 	addCheck(client, monitor, client.Now(), true)
 
-	// When: old checks are pruned.
-	if err := checks.PruneChecks(client.Context()); err != nil {
+	// When: the nightly task runs.
+	if err := checks.RollUpAndPrune(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -225,5 +225,54 @@ func TestRollUpAndPruneTalliesDaysAMissedRunLeftBehindBeforePruning(t *testing.T
 	}
 	if got := checkCount(t, client); got != 0 {
 		t.Errorf("expected the old check pruned, got %d left", got)
+	}
+}
+
+func TestRollUpAndPruneTalliesADayMissedInsideTheRetentionWindow(t *testing.T) {
+	// Given: five days ago was tallied, then the nightly run was missed, so three days ago was never tallied.
+	client := tests.New(t).FreezeSecond()
+	team := client.Create(factories.Team)
+	monitor := client.Create(factories.Monitor.For(team, "team"))
+	today := utcMidnight(client.Now())
+	addCheck(client, monitor, today.AddDate(0, 0, -5).Add(time.Hour), true)
+	if err := checks.RollUpDay(client.Context(), today.AddDate(0, 0, -5)); err != nil {
+		t.Fatal(err)
+	}
+	addCheck(client, monitor, today.AddDate(0, 0, -3).Add(time.Hour), false)
+
+	// When: the nightly task runs.
+	if err := checks.RollUpAndPrune(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: the missed day is tallied, and both raw checks are kept because they are inside the window.
+	rows := uptimeRows(t, client, monitor)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 tallied days, got %+v", rows)
+	}
+	if got := checkCount(t, client); got != 2 {
+		t.Errorf("expected 2 raw checks kept, got %d", got)
+	}
+}
+
+func TestRollUpAndPruneKeepsChecksWhenTheTallyFails(t *testing.T) {
+	// Given: a check older than the retention window, and the uptime_daily table is missing so the tally fails.
+	client := tests.New(t).FreezeSecond()
+	team := client.Create(factories.Team)
+	monitor := client.Create(factories.Monitor.For(team, "team"))
+	addCheck(client, monitor, client.Now().Add(-100*24*time.Hour), true)
+	if _, err := db.Exec(client.Context(), "drop table uptime_daily"); err != nil {
+		t.Fatal(err)
+	}
+
+	// When: the nightly task runs.
+	err := checks.RollUpAndPrune(client.Context())
+
+	// Then: the error is returned and the old check is not deleted.
+	if err == nil {
+		t.Fatal("expected an error when the tally fails")
+	}
+	if got := checkCount(t, client); got != 1 {
+		t.Errorf("expected the check kept, got %d", got)
 	}
 }
