@@ -30,9 +30,9 @@ export default function Show({ monitor, checks }: Props) {
     return (
         <div className="min-h-screen bg-background px-6 py-10 text-foreground">
             <main className="mx-auto w-full max-w-3xl">
-                <div className="mb-6 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <h1 className="text-lg font-medium">{monitor.name}</h1>
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h1 className="text-lg font-medium break-words">{monitor.name}</h1>
                         <Badge variant={monitor.is_paused ? 'secondary' : 'default'}>
                             {monitor.is_paused ? 'Paused' : 'Active'}
                         </Badge>
@@ -55,9 +55,9 @@ export default function Show({ monitor, checks }: Props) {
                     <CardContent>
                         <dl className="flex flex-col gap-3">
                             {rows.map(([label, value]) => (
-                                <div key={label} className="flex justify-between text-sm">
-                                    <dt className="text-muted-foreground">{label}</dt>
-                                    <dd>{value}</dd>
+                                <div key={label} className="flex justify-between gap-4 text-sm">
+                                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                                    <dd className="min-w-0 text-right break-all">{value}</dd>
                                 </div>
                             ))}
                         </dl>
@@ -79,7 +79,7 @@ export default function Show({ monitor, checks }: Props) {
                                 {checks.map((check) => (
                                     <li key={check.id} className="flex flex-col gap-1 text-sm">
                                         <div className="flex items-center justify-between gap-4">
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <Badge variant={check.ok ? 'default' : 'destructive'}>
                                                     {check.ok ? 'OK' : 'Failed'}
                                                 </Badge>
@@ -90,7 +90,7 @@ export default function Show({ monitor, checks }: Props) {
                                                 {new Date(check.checked_at).toLocaleString()}
                                             </span>
                                         </div>
-                                        {check.error && <p className="text-destructive">{check.error}</p>}
+                                        {check.error && <p className="break-words text-destructive">{check.error}</p>}
                                     </li>
                                 ))}
                             </ul>

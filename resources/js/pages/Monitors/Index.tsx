@@ -41,22 +41,22 @@ export default function Index({ monitors }: Props) {
                         {monitors.map((monitor) => (
                             <li key={monitor.id}>
                                 <Card>
-                                    <CardContent className="flex items-center justify-between">
-                                        <div>
-                                            <div className="flex items-center gap-2">
+                                    <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                                        <div className="min-w-0 flex-1 basis-48">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <Link
                                                     href={`/monitors/${monitor.id}`}
-                                                    className="text-sm font-medium underline"
+                                                    className="text-sm font-medium break-words underline"
                                                 >
                                                     {monitor.name}
                                                 </Link>
                                                 {monitor.is_paused && <Badge variant="secondary">Paused</Badge>}
                                             </div>
-                                            <p className="mt-0.5 text-sm text-muted-foreground">
+                                            <p className="mt-0.5 text-sm break-all text-muted-foreground">
                                                 {monitor.target} · every {monitor.interval_seconds}s
                                             </p>
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="ml-auto flex items-center gap-2">
                                             <Button
                                                 variant="outline"
                                                 size="sm"
