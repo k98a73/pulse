@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -143,13 +144,14 @@ func TestRollUpDayIsIdempotentAndReplacesCountsInsteadOfAdding(t *testing.T) {
 	}
 }
 
-func TestRollUpAndPruneDeletesChecksOlderThanNinetyDays(t *testing.T) {
-	// Given: a check 91 days old, one exactly 90 days old, and one from today.
+func TestRollUpAndPruneDeletesOnlyChecksBeforeTheUTCDayNinetyDaysAgo(t *testing.T) {
+	// Given: a check one second before the UTC day 90 days ago, one exactly at that day's midnight, and one from today.
 	client := tests.New(t).FreezeSecond()
 	team := client.Create(factories.Team)
 	monitor := client.Create(factories.Monitor.For(team, "team"))
-	addCheck(client, monitor, client.Now().Add(-91*24*time.Hour), true)
-	addCheck(client, monitor, client.Now().Add(-90*24*time.Hour), true)
+	cutoff := utcMidnight(client.Now()).AddDate(0, 0, -90)
+	addCheck(client, monitor, cutoff.Add(-time.Second), true)
+	addCheck(client, monitor, cutoff, true)
 	addCheck(client, monitor, client.Now(), true)
 
 	// When: the nightly task runs.
@@ -157,9 +159,16 @@ func TestRollUpAndPruneDeletesChecksOlderThanNinetyDays(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Then: only the 91-day-old check is deleted.
+	// Then: only the check before that midnight is deleted.
 	if got := checkCount(t, client); got != 2 {
 		t.Errorf("expected 2 checks left, got %d", got)
+	}
+	oldest, err := db.Table("checks").Min[*time.Time](client.Context(), "checked_at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldest == nil || !oldest.Equal(cutoff) {
+		t.Errorf("expected the oldest check left at %v, got %v", cutoff, oldest)
 	}
 }
 
@@ -256,12 +265,12 @@ func TestRollUpAndPruneTalliesADayMissedInsideTheRetentionWindow(t *testing.T) {
 }
 
 func TestRollUpAndPruneKeepsChecksWhenTheTallyFails(t *testing.T) {
-	// Given: a check older than the retention window, and the uptime_daily table is missing so the tally fails.
+	// Given: a check older than the retention window, and a renamed uptime_daily column so writing the tally fails.
 	client := tests.New(t).FreezeSecond()
 	team := client.Create(factories.Team)
 	monitor := client.Create(factories.Monitor.For(team, "team"))
 	addCheck(client, monitor, client.Now().Add(-100*24*time.Hour), true)
-	if _, err := db.Exec(client.Context(), "drop table uptime_daily"); err != nil {
+	if _, err := db.Exec(client.Context(), "alter table uptime_daily rename column total_count to renamed"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -271,6 +280,9 @@ func TestRollUpAndPruneKeepsChecksWhenTheTallyFails(t *testing.T) {
 	// Then: the error is returned and the old check is not deleted.
 	if err == nil {
 		t.Fatal("expected an error when the tally fails")
+	}
+	if !strings.Contains(err.Error(), "total_count") {
+		t.Errorf("expected the error to mention total_count, got %v", err)
 	}
 	if got := checkCount(t, client); got != 1 {
 		t.Errorf("expected the check kept, got %d", got)
