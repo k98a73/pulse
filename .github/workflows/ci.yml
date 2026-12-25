@@ -107,6 +107,39 @@ jobs:
               env:
                   DATABASE_URL: sqlite:storage/database.sqlite
 
+    # Production runs on PostgreSQL, so the daily roll-up runs against one here too.
+    go-postgres:
+        name: Go (PostgreSQL)
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        services:
+            postgres:
+                image: postgres:17
+                env:
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        steps:
+            - uses: actions/checkout@v6.1.0
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-go@v6.5.0
+              with:
+                  go-version-file: go.mod
+
+            - name: Test uptime roll-up
+              run: go test ./tests/feature -run RollUp -count=1
+              env:
+                  DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+
     frontend:
         name: Frontend
         needs: changes
