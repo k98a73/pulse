@@ -8,6 +8,6 @@ import (
 
 func addCheckedAtIndexToChecksTable(ctx context.Context) error {
 	return schema.Alter(ctx, "checks", func(table *schema.Blueprint) {
-		table.Index("checked_at").Online()
+		table.Index("checked_at")
 	})
 }
