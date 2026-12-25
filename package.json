@@ -14,35 +14,37 @@
         "check:fix": "vp check --fix"
     },
     "dependencies": {
-        "@inertiajs/react": "3.11.0",
-        "@inertiajs/vite": "3.11.0",
+        "@inertiajs/react": "3.12.0",
+        "@inertiajs/vite": "3.12.0",
         "@tailwindcss/vite": "4.3.5",
-        "@types/react": "19.3.0",
+        "@types/react": "19.3.4",
         "@types/react-dom": "19.3.0",
         "@ui-sdk/core": "0.1.0-beta.25",
         "@ui-sdk/react": "0.1.0-beta.25",
         "@vitejs/plugin-react": "6.3.0",
         "class-variance-authority": "0.7.1",
         "cn": "0.5.2",
-        "lucide-react": "1.90.0",
+        "lucide-react": "1.94.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "shadcn": "4.24.1",
         "tailwindcss": "4.3.5",
-        "tw-animate-css": "1.4.0",
-        "typescript": "5.9.3",
+        "tw-animate-css": "1.5.0",
+        "typescript": "7.1.2",
         "vgpu": "0.6.0",
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "devDependencies": {
-        "@types/node": "22.20.5",
+        "@types/node": "22.20.8",
         "@vgpu/wgsl": "0.6.0",
-        "concurrently": "10.0.7",
+        "concurrently": "10.1.0",
         "laravel-vite-plugin": "3.2.1",
         "vite-plus": "1.8.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+        "@modelcontextprotocol/server": "2.6.0",
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+        "ws": "8.23.3"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
