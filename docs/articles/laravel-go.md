@@ -440,3 +440,16 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 気づき方: レポートの指摘は「framework が通知しない」という推測だった。`go mod download go.laravel.com@v0.4.0` でソースを取り、`scope.go` と `web/error.go` を読んで確かめた。
 - 良かった点: 失敗通知の仕組みを新しく作らずに済んだ。Sentry の issue アラートが有効かどうかは、コードからは分からない。
 - 本番 DB の PostgreSQL 固有の挙動は、CI の PostgreSQL ジョブで確かめる。ローカルに PostgreSQL がない環境では、この検証は未了のままになる。
+
+## Cloud Scheduler から HTTP で定期処理を呼ぶ (K98-78)
+
+常駐の `schedule:work` をやめ、Cloud Scheduler から `Bare` ルートを叩く構成にしたときの気づき。
+
+### 気づき
+
+- `laravel.Routes.Bare` は prefix・session・CSRF を付けないルートを登録できる。外部からの定期呼び出しや webhook に向く。認証は自前の middleware で行う必要がある。
+- ルートの既定 timeout は 30 秒。長い定期処理は `Timeout(...)` を付けないと 503 になる。timeout 時は request の context が cancel されるので、途中で止めたくない処理は cancel 前に開始を打ち切る設計にする (本件では開始を 150 秒で打ち切り、残りは次回に回した)。
+- `model.Query[T]().Update(...)` は一致した行数を返す。`next_check_at` を条件付き更新して影響行数を見れば、二重実行のガードになる。結果を保存してから更新すると、二重保存が起きる。
+- `httpclienttest` の fake は、`httpclient` 経由の通信を広く捕まえる。ping の URL を指定して `AssertSent` / `AssertNotSent` で確かめる方が安全。`AssertNothingSent` は他の通信でも失敗する。
+- `queue` の既定は `database`。DATABASE_URL があっても `QUEUE_CONNECTION=sync` にすれば、キューに積まれた処理は dispatch 時に同期実行される。worker を持たない構成では、積んだ処理が消えずに即時実行されるかどうかを確認すること。framework が自動で queue するもの (mail の `Queue`、notification の `Queue`、queued listener) は、使っていなければ影響しない。
+- `laraveltest` の `Env` で環境変数を上書きすると、認証なし・誤トークン・未設定の拒否を同じ test 内で確かめられる。

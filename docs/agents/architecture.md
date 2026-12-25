@@ -6,7 +6,7 @@ Read this when implementing the check engine, scheduling, events, broadcasting, 
 
 | Feature | Mechanism |
 |---|---|
-| Periodic checks | Scheduler sub-minute tasks + `WithoutOverlapping` / `OnOneServer` |
+| Periodic checks | Production: Cloud Scheduler calls `POST /cron/check-runs` each minute (`routes/cron.go`). Local: `schedule:work` sub-minute task. A claim on `next_check_at` before each probe stops duplicate checks. |
 | Per-monitor interval | Ticks (`task` package): one goroutine-driven tick per monitor |
 | Fan-out across N monitors | `task.Map` / `task.Each` with concurrency limit — never raw `go` statements |
 | Check timeout | `task.Timeout`; `task.Sleep` for retry intervals |
@@ -28,7 +28,8 @@ handlers/status/      public status page
 events/               MonitorDown, MonitorRecovered (BroadcastOn)
 listeners/            NotifyDown, RecordIncident
 jobs/                 PersistCheck, SendNotification
-commands/schedule.go  sub-minute check driver + daily aggregation + old-check pruning
+commands/schedule.go  local sub-minute check driver + daily aggregation + old-check pruning
+routes/cron.go        bare routes for Cloud Scheduler (bearer token, middleware/cron.go)
 resources/js/pages/   Dashboard, Monitors/*, Status/Show
 routes/channels.go    private-channel authorization (team members only)
 ```
