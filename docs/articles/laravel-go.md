@@ -374,3 +374,12 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因: `advanceSchedule` は `next_check_at` を「チェック完了時刻 + interval」にする。30 秒後の tick の時点ではまだ期限前になり、次の tick（10 秒後）まで待つ。
 - 対処: 次回を前回の `next_check_at` から interval の倍数で数え、期限の判定に 1 秒の余裕を持たせた。tick の起動時刻は秒未満で揺れるため、余裕がないと期限と tick が重なるモニターで間隔が乱れる。
 - 気づき方: テストでは時刻を固定するため見えにくい。本番の `checks.checked_at` の差分を集計して分かった。
+
+## 日次集計の upsert と `db.Table` の集計で詰まったところ（K98-69）
+
+- 症状: 日次集計を書くにあたり、再実行で件数が二重に積み上がらないようにしたかった。また `sum(case when ok ...)` を SQL で書くと DB ごとに真偽値の扱いが違うか心配だった。
+- 対処: `db.Table("checks")` の `Select` / `SelectRaw` / `GroupBy` / `Get[T]` で、モニターごとの ok 数と総数を 1 クエリで取った。集計結果は `db.Table("uptime_daily").Upsert(..., []string{"monitor_id","date"}, []string{"ok_count","total_count"})` で置き換える。値は加算ではなく再計算した値で上書きするため、同じ日を何度集計しても件数は変わらない。
+- 良かった点: `Upsert` の第 2 引数（一意キー）と第 3 引数（更新列）を分けて書くだけで、`ON CONFLICT` / `ON DUPLICATE KEY` の方言差が見えない。SQLite の `sum(case when ok then 1 else 0 end)` は boolean 列でも問題なく動いた。
+- 注意: ドキュメントでは `Upsert` の一意キー列には一意インデックスが必要とされている。このため `table.Unique("monitor_id", "date")` をマイグレーションに入れた。
+- 気づき方: `Date` 型の列に `time.Time` を入れて読み戻せるかは、テストで実際に読み出して確かめた。
+- 良かった点: モデルの `TableName()` を実装すると `UptimeDaily` を `uptime_daily` にできる。規約どおりの複数形（`uptime_dailies`）にならないので、既存テーブル名に合わせる場合は必ず書く。

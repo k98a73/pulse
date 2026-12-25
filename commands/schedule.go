@@ -23,4 +23,6 @@ func Schedule(ctx context.Context, s *schedule.Schedule) {
 	}).EveryMinute()
 
 	s.Job(jobs.PingQueueHeartbeat{}).EveryMinute()
+
+	s.Call("roll-up-and-prune-uptime", checks.RollUpAndPrune).DailyAt("00:05")
 }
