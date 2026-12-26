@@ -461,3 +461,10 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 対処: `.Online()` と `NoTransaction` を外し、通常の索引作成に戻した。その代わり、作成中は `checks` への書き込みが待つ。本番の `checks` が大きくなったら、索引を別の手順で作ることを検討する。
 - 気づき方: `pg_stat_activity` で「idle in transaction」と `create index concurrently` の wait_event（virtualxid）を見て分かった。ローカルでは PostgreSQL 16 を非 root ユーザーで起動して再現した。
 - 注意: `docs/schema.md` の説明どおり `NoTransaction` を付ける方法は、この migrator では止まった。本番で `migrate` を実行したときも同じになる可能性があるため、確認せずに `Online()` を使わないこと。
+
+## 総計の `Max[*time.Time]` / `Min[*time.Time]` で CodeQL の Go 解析が落ちる（K98-69）
+
+- 症状: PR の「Analyze (go)」が、extractor の panic `Object has no scope: func (*go.laravel.com/db.Query).Max[V any]` で失敗した。`main` は通っていた。
+- 原因（推定）: 失敗したのは、ジェネリックなメソッドを呼ぶ箇所を含むファイルの抽出。github/codeql#23457 が同じ panic を報告しており、CodeQL 2.28.0 で修正されたとされる。ただし `main` にも `r.Validate[T]()` のようなジェネリックメソッドの呼び出しがあり、それは通っていた。このため、ジェネリックメソッド全般が原因とは断定できない。
+- 対処: `Max[*time.Time]` / `Min[*time.Time]` を `SelectRaw("max(date)")` / `SelectRaw("min(checked_at)")` と `FirstInto(ctx, &value)` に置き換えた。`FirstInto` は集計結果の 1 行を読み、値がなければ `nil` が入る。`Max` / `Min` が内部で使う `scanOne` と同じ経路なので、SQLite の文字列日時の読み方も変わらない。
+- 確認: 空テーブル、既存の集計行がある場合、チェックが 1 件もない場合を、テストで確かめた。CodeQL の成功は push 後の CI で確認が必要。
