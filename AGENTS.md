@@ -36,6 +36,18 @@ Read these only when the task touches the area — they are not needed for every
 - When implementing UI, load the `ui-sdk` skill first and check whether the UI you're building can reuse any of UI SDK's React components before writing custom ones.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## Keeping docs current
+
+The user-facing docs are `README.md` and `docs/setup.md`, `docs/architecture.md`, `docs/environment.md`, `docs/deployment.md`, plus `docs/agents/operations.md` and the system diagram `docs/architecture/pulse-system.drawio` (with its export `pulse-system.drawio.svg`). When a change affects what they describe, update them in the same change (same PR). Leave them alone when the change does not affect them.
+
+- Setup steps, required tools, versions, or commands (`go.mod`, `package.json` engines and scripts): `docs/setup.md`, and the stack table in `README.md`.
+- Environment variables added, removed, renamed, or with a changed default: `.env.example` and `docs/environment.md`.
+- Check flow, monitor types or limits, routes, data model or migrations, scheduled jobs, or features that are implemented or still planned: `docs/architecture.md`, and the feature list and roadmap in `README.md`.
+- CI workflows, deployment, production configuration, cron/scheduler, monitoring, or GitHub repository settings: `docs/deployment.md` and `docs/agents/operations.md`.
+- Services or infrastructure in the system diagram: edit `pulse-system.drawio` and re-export `pulse-system.drawio.svg`.
+
+Write `README.md` and `docs/setup.md`, `docs/architecture.md`, `docs/environment.md`, `docs/deployment.md` in Japanese. `docs/agents/` and this file stay in English. Never write email addresses, project IDs, account names, or secrets in these docs, since the repository is public.
+
 ## Recording work in docs/articles
 
 When work hits a snag, fails, or requires non-obvious troubleshooting, record it in `docs/articles/` as raw material for future technical articles. Follow the template at [docs/articles/_template.md](docs/articles/_template.md): one file per service/tool named after it (no dates), topics appended as `##` sections. Never include secrets, account emails, project IDs, or tokens.
