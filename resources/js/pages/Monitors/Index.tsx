@@ -14,10 +14,23 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { monitorStatus, type MonitorStatus } from '@/lib/monitor-status';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
     monitors: Monitor[];
+}
+
+const statusVariants = {
+    Up: 'default',
+    Down: 'destructive',
+    Failing: 'outline',
+    Paused: 'secondary',
+    'Not checked yet': 'outline',
+} as const;
+
+function StatusBadge({ status }: { status: MonitorStatus }) {
+    return <Badge variant={statusVariants[status]}>{status}</Badge>;
 }
 
 export default function Index({ monitors }: Props) {
@@ -50,7 +63,7 @@ export default function Index({ monitors }: Props) {
                                                 >
                                                     {monitor.name}
                                                 </Link>
-                                                {monitor.is_paused && <Badge variant="secondary">Paused</Badge>}
+                                                <StatusBadge status={monitorStatus(monitor, monitor.latest_check)} />
                                             </div>
                                             <p className="mt-0.5 text-sm break-all text-muted-foreground">
                                                 {monitor.target} · every {monitor.interval_seconds}s

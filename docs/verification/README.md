@@ -28,6 +28,10 @@
 
 よって、仕様の全 `Apply` (update、pause、resume) と `Begin`/`Commit` の分割は、HEAD のコードと一致することを読んで確認しました。
 
+K98-64 では、`handlers/monitors/monitors.go` の `Index` と `Show` に、進行中の障害を読む処理を足しました。どちらも読み取りだけで、モデルの対象外です。このブランチで TLC を再実行し、両方の性質が成立することを確かめました (97 状態、異なる状態 32 個)。
+
+その後、`Update` を `updateMonitor` にまとめ、1 つのトランザクションでモニターの行をロックして読み直してから更新し、監視先が変わったら進行中の障害を閉じるようにしました。`is_paused` は書かず、`next_check_at` の `CASE` も同じなので、`Apply("update")` は一致します。障害の行はモデルの対象外で、`tests/feature/incidents_test.go` で確かめています。この変更のあとも TLC を実行し、両方の性質が成立しました。
+
 ### 実行結果
 
 正しい仕様 (`MonitorPause.cfg`):

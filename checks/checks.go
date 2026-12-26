@@ -70,6 +70,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	check := models.Check{
 		MonitorID: monitor.ID,
 		CheckedAt: checkedAt,
+		Target:    new(monitor.Target),
 	}
 	if monitor.Type == models.MonitorTypeTCP {
 		check = probeTCP(ctx, monitor, dial, check)
@@ -78,7 +79,23 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
 
-	return model.Create(ctx, &check)
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Locking the monitor before the insert keeps PostgreSQL from deadlocking
+		// between two checks of the same monitor.
+		locked, found, err := lockMonitor(ctx, monitor.ID)
+		if err != nil {
+			return err
+		}
+		// A plain error keeps a deleted monitor from reading as a 404 for the whole sweep.
+		if !found {
+			return fmt.Errorf("monitor %d was deleted before its check was saved", monitor.ID)
+		}
+		if err := model.Create(ctx, &check); err != nil {
+			return err
+		}
+
+		return trackIncident(ctx, locked, check)
+	})
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {
