@@ -10,12 +10,15 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/task"
 
+	"app/events"
 	"app/models"
 )
 
@@ -79,7 +82,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
+	err = db.Transaction(ctx, func(ctx context.Context) error {
 		// Locking the monitor before the insert keeps PostgreSQL from deadlocking
 		// between two checks of the same monitor.
 		locked, found, err := lockMonitor(ctx, monitor.ID)
@@ -96,6 +99,19 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 		return trackIncident(ctx, locked, check)
 	})
+	// A listener of an incident event that fails after the commit is reported by db.Transaction,
+	// which returns nil, so the saved check still gets its broadcast.
+	if err != nil {
+		return err
+	}
+
+	// Broadcasting after the commit means the reload sees the saved check and incident.
+	// The result is already saved, so a failed broadcast must not fail the sweep or skip its heartbeat.
+	if dispatchErr := event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok}); dispatchErr != nil {
+		laravel.Report(ctx, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
+	}
+
+	return nil
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {

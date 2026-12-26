@@ -1,8 +1,8 @@
 {
     "skills": {
         "domain-modeling": {
-            "commit": "f72828b1963140a33111a18bb3c4c64ebac305bc",
-            "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+            "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+            "computedHash": "e528181cc3ef908ba6267c47ec9877d4ac904fa5e74e7fdd106d4b067a687116",
             "skillPath": "skills/engineering/domain-modeling/SKILL.md",
             "source": "mattpocock/skills",
             "sourceType": "github"
@@ -15,8 +15,8 @@
             "sourceType": "github"
         },
         "grilling": {
-            "commit": "f72828b1963140a33111a18bb3c4c64ebac305bc",
-            "computedHash": "2ec305e94fd9cc7fb73af2d068c70ab9afe7f9a90d5a0dfb982b00a8f8f350a3",
+            "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+            "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
             "skillPath": "skills/productivity/grilling/SKILL.md",
             "source": "mattpocock/skills",
             "sourceType": "github"
@@ -25,6 +25,20 @@
             "commit": "f72828b1963140a33111a18bb3c4c64ebac305bc",
             "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",
             "skillPath": "skills/engineering/pr/SKILL.md",
+            "source": "mattpocock/skills",
+            "sourceType": "github"
+        },
+        "prototype": {
+            "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+            "computedHash": "3401d13909707b567ebffae8759651699929ab1a4a771b71a2de9730712c6361",
+            "skillPath": "skills/engineering/prototype/SKILL.md",
+            "source": "mattpocock/skills",
+            "sourceType": "github"
+        },
+        "research": {
+            "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+            "computedHash": "7662666af51f8b1672ed7d88360d4b82656da21bb7b11c49e956eeb3036b85d5",
+            "skillPath": "skills/engineering/research/SKILL.md",
             "source": "mattpocock/skills",
             "sourceType": "github"
         },
@@ -68,6 +82,13 @@
             "computedHash": "5538091cb01d665527d95b848318c7653bce8dcbda85875660f8fe1286ca4c27",
             "skillPath": "packages/core/skills/ui-sdk/SKILL.md",
             "source": "vercel-labs/ui",
+            "sourceType": "github"
+        },
+        "wayfinder": {
+            "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+            "computedHash": "06a01b840b54691c52a158e4f6da070eb7442743c6c7bb202ad39b5ccf312c10",
+            "skillPath": "skills/engineering/wayfinder/SKILL.md",
+            "source": "mattpocock/skills",
             "sourceType": "github"
         }
     },

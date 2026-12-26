@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/checks"
+	"app/events"
 	"app/models"
 	"app/rules"
 )
@@ -78,27 +79,27 @@ func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView,
 	return view, nil
 }
 
-func Index(r *web.Request) *web.Response {
+func teamMonitorViews(ctx context.Context, teamID int64) ([]monitorView, error) {
 	monitors, err := model.Query[models.Monitor]().
-		WhereEq("team_id", models.CurrentUser(r).TeamID).
+		WhereEq("team_id", teamID).
 		Latest("id").
-		Get(r)
+		Get(ctx)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 
 	ids := make([]int64, len(monitors))
 	for i, monitor := range monitors {
 		ids[i] = monitor.ID
 	}
-	open, err := checks.OpenIncidents(r, ids)
+	open, err := checks.OpenIncidents(ctx, ids)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 
-	latest, err := checks.LatestChecks(r, models.CurrentUser(r).TeamID)
+	latest, err := checks.LatestChecks(ctx, teamID)
 	if err != nil {
-		return web.Fail(err)
+		return nil, err
 	}
 
 	views := make([]monitorView, len(monitors))
@@ -112,7 +113,17 @@ func Index(r *web.Request) *web.Response {
 		}
 	}
 
-	return inertia.Render("Monitors/Index", inertia.Props{"monitors": views})
+	return views, nil
+}
+
+func Index(r *web.Request) *web.Response {
+	teamID := models.CurrentUser(r).TeamID
+
+	return inertia.Render("Monitors/Index", inertia.Props{
+		"monitors": inertia.Lazy(func(ctx context.Context) ([]monitorView, error) {
+			return teamMonitorViews(ctx, teamID)
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
+	})
 }
 
 func Create(r *web.Request) *web.Response {
@@ -173,22 +184,21 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	view, err := withOpenIncident(r, monitor)
-	if err != nil {
-		return web.Fail(err)
-	}
+	teamID := monitor.TeamID
 
-	checks, err := model.Query[models.Check]().
-		WhereEq("monitor_id", monitor.ID).
-		Latest("checked_at").
-		OrderByDesc("id").
-		Limit(10).
-		Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-
-	return inertia.Render("Monitors/Show", inertia.Props{"monitor": view, "checks": checks})
+	return inertia.Render("Monitors/Show", inertia.Props{
+		"monitor": inertia.Lazy(func(ctx context.Context) (monitorView, error) {
+			return withOpenIncident(ctx, monitor)
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
+		"checks": inertia.Lazy(func(ctx context.Context) ([]models.Check, error) {
+			return model.Query[models.Check]().
+				WhereEq("monitor_id", monitor.ID).
+				Latest("checked_at").
+				OrderByDesc("id").
+				Limit(10).
+				Get(ctx)
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
+	})
 }
 
 func Edit(r *web.Request) *web.Response {

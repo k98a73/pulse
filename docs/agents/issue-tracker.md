@@ -9,9 +9,10 @@ Do not use `gh issue` or `glab` for issue work in this repo.
 
 ## Conventions
 
-- No Linear MCP server is configured in this environment. Use the Linear API
-  (`https://api.linear.app/graphql`) with the user's API key if available; otherwise ask
-  the user to paste issue content and present new issues/comments as drafts for them to apply.
+- Use the Linear MCP tools to read and write issues when the session has them.
+  Without them, use the Linear API (`https://api.linear.app/graphql`) with the user's
+  API key if available; otherwise ask the user to paste issue content and present new
+  issues/comments as drafts for them to apply.
 - Use Linear's native sub-issues and blocking relations for hierarchy/dependencies.
 - Write issue titles and bodies in Japanese.
 

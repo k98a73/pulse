@@ -477,6 +477,19 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 判断の理由: `Online()` は `NoTransaction` と組み合わせる必要があるが、この migrator では `create index concurrently` が開いたままのトランザクションを待ち続けて止まった（上の記録）。止まるリスクの方が、数秒の書き込み待ちより大きい。
 - 再検討の条件: `checks` が数千万行を超えたら、別の手順（空の索引を並行で作る・深夜に流す）を検討する。
 
+## Reverb の購読認可はテストで接続を明示しないと 403 になる（K98-66）
+
+- 症状: `POST /broadcasting/auth` のテストが、チームのメンバーでも 403 を返した。ログには「`discard` の接続は購読を認可できない。認可できるのは Reverb の接続だけ」と出ていた。
+- 原因: `tests.New` は `BROADCAST_CONNECTION=discard` を設定している。framework の broadcast は、Reverb 以外の接続では private / presence の購読を必ず拒否する（docs/broadcasting.md の Configuration）。認可のコールバックは呼ばれない。
+- 対処: 認可のテストだけ `laraveltest.Env` で `BROADCAST_CONNECTION=reverb` と `REVERB_APP_ID/KEY/SECRET` を渡した。ほかのテストは `discard` のままにして、ブロードキャストは `broadcasttest.New` で記録した。
+- 気づき: 認可の仕組みを確かめるには、接続の種類に依存することをテストの前提に書いておく必要がある。
+
+## ライブプロップに `LiveOn` を付けないと、イベントの `BroadcastOn` の値で誤ったチャネルを購読する（K98-66）
+
+- 症状: `inertia.Live(value, events.MonitorChecked{})` のように書くと、`TeamID` が 0 のイベントの `BroadcastOn` から `teams.0` を購読する形になる。
+- 原因: `Live` は、渡したイベントの `BroadcastOn` の結果を購読先にする。イベントの値はチームごとに違うので、ゼロ値のイベントは正しいチャネルを表さない。
+- 対処: `inertia.Lazy(...).LiveOn(teamChannel(teamID), events.MonitorChecked{})` にした。`LiveOn` はイベントの名前だけを読むので、ゼロ値で足りる。
+- 気づき: docs の `LiveOn` の説明（「イベントのゼロ値で足りる」）どおり。`Live` と `LiveOn` の違いは、購読先をイベントの値から決めるか、引数で決めるかの違い。
 ## `db.Table(...).Update` は件数とエラーの 2 つを返す（K98-64）
 
 - 症状: テストの準備で `if err := db.Table("monitors")....Update(ctx, values)` と書くと、`assignment mismatch` でビルドが通らなかった。
@@ -521,3 +534,27 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 症状: 同じモニターを 2 つの接続から同時に確認するテストを書こうとしたが、書けなかった。
 - 原因: `RefreshDatabase` は、テスト全体を 1 つのトランザクションで包み、`db.Transaction` はその中のセーブポイントになる（`laraveltest/database.go` の説明）。別の接続は、コミットしていない行を見られない。
 - 対処: 今回はテストを足していない。`FOR UPDATE` による直列化は、コードを読んで確かめただけになっている。
+
+## `reverb:start` の待ち受けポートは `REVERB_PORT` では変わらない（K98-66）
+
+- 症状: `REVERB_PORT=8081` を環境変数に入れて `go run . reverb:start` を起動したら、`ws://[::]:8080` で待ち受けた。ブラウザは 8081 に接続しに行き、購読できなかった。
+- 原因: `reverb:start` の待ち受けポートは、`--port` か Reverb の設定ファイルで決まる。`REVERB_PORT` は、アプリが放送するときの接続先（`REVERB_HOST`、`REVERB_PORT` の組）にだけ使われる。
+- 対処: 待ち受けは `go run . reverb:start --port 8081` と指定し、ブラウザ側は `VITE_REVERB_PORT` を同じ値にしてビルドし直した。
+- 気づき: 放送の接続先と待ち受けの設定は、別の値として確かめる。起動ログの `Reverb running at ...` の行で、待ち受けのポートを確かめられる。
+
+## トランザクション内の `Dispatch` が後から失敗しても、コミット済みのデータは残る（K98-66）
+
+- 判断: チェック結果の保存と障害の判定を 1 つのトランザクションにし、`MonitorChecked` は、そのトランザクションの後で送る。
+- 根拠（framework v0.4.0 の `event.Dispatch`）: トランザクションの中の `Dispatch` は、リスナーをコミット後まで保留する。保留したリスナーが失敗すると、`db.Transaction` は `*db.AfterCommitError` を返すが、データはコミット済み。
+- 対処: `errors.As` で `*db.AfterCommitError` を見分け、コミット済みとして扱う。その場合も `MonitorChecked` は送る。ほかのエラーは、そのまま返す。
+- 気づき: トランザクションの戻り値が `nil` でなくても、コミットされたかどうかは `AfterCommitError` かどうかで決まる。
+
+## キューの `sync` は、ジョブを 1 回だけ実行し、失敗を Report しない（K98-66）
+
+- 症状: 放送の失敗を `slog.Warn` だけで記録していたため、本番で Sentry に届かなかった。Sentry の handler は ERROR だけを送る。
+- 原因（framework v0.4.0）: `sync` の `runOnce` は 1 回だけ実行し、`JobOptions` の `Tries` を使わない。`reportFailure` を呼ぶのは worker だけで、`sync` の失敗は `Dispatch` の戻り値として呼び出し元に返る。
+- 対処: 呼び出し元で `laravel.Report(ctx, err)` を呼ぶ。テストは `client.AssertReported(sentinel)` で確かめる。失敗する接続は `broadcast.From(ctx).Fake(conn)` で差し込み、`Publish` が返す sentinel を使う。
+- 気づき:
+  - 実 Reverb の接続失敗は `*net.OpError` で、`AssertReported` の `errors.Is` では照合できない。sentinel を返す fake が要る。
+  - framework の logger は、テストで `slog.SetDefault` を差し替えても捕まえられない。ログの中身を見るテストは書かず、Report の有無で確かめる。
+  - worker で動かすジョブの失敗は `ReportFailure` 経由で報告される。`sync` のときは、呼び出し元の責任になる。
