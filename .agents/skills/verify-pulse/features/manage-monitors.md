@@ -10,7 +10,7 @@ A signed-in user lists their team's monitors, creates one (name, target URL, int
 - `create-tcp` stores a TCP monitor with a public `host:port` target. The form then shows `Host and port` instead of `Target URL`, and hides `Expected status` and `Keyword`.
 - `create-validation` redisplays the form with field errors on invalid input.
 - `show` displays type, target, interval, timeout, next check, and an `Active`/`Paused` badge. For HTTP monitors it also shows expected status and keyword; a TCP monitor omits both. A `Status` row reads `Up`, `Down` (with an open incident), or `Paused`, and `Incident started` appears only while an incident is open.
-- `edit` prefills the form and updates the record.
+- `edit` prefills the form and updates the record. Changing the target closes an open incident.
 - `delete` asks for confirmation in a dialog, then removes the row and returns to the list.
 
 ## How to get to it (user POV)

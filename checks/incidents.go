@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
 	"go.laravel.com/model"
@@ -31,6 +32,17 @@ func OpenIncidents(ctx context.Context, monitorIDs []int64) (map[int64]models.In
 	}
 
 	return open, nil
+}
+
+// CloseIncident ends the open incident of a monitor whose target was changed.
+// The new target has not recovered anything, so no MonitorRecovered fires.
+func CloseIncident(ctx context.Context, monitorID int64) error {
+	_, err := model.Query[models.Incident]().
+		WhereEq("monitor_id", monitorID).
+		WhereNull("resolved_at").
+		Update(ctx, db.Values{"resolved_at": date.Now(ctx)})
+
+	return err
 }
 
 // lockMonitor serializes the check results of one monitor, so a concurrent

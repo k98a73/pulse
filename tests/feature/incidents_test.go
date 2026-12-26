@@ -202,3 +202,68 @@ func TestAFailureOnAnEditedTargetDoesNotCompleteAStreakOnTheOldTarget(t *testing
 		t.Fatalf("got %d incidents, want 0", len(found))
 	}
 }
+
+func TestChangingTheTargetClosesTheOpenIncidentWithoutMonitorRecovered(t *testing.T) {
+	// Given: a monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: the user changes its target.
+	client.ActingAs(&user).Put(client.Route("monitors.update", "monitor", &monitor), monitorForm(map[string]string{"target": "https://example.org/health"})).
+		AssertRedirectContains("/monitors")
+
+	// Then: the incident is closed, and nothing is reported as recovered.
+	found := incidentsOf(t, client, monitor)
+	if len(found) != 1 || found[0].ResolvedAt == nil {
+		t.Fatalf("incident not closed: %+v", found)
+	}
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
+
+func TestAnEditThatKeepsTheTargetKeepsTheIncidentOpen(t *testing.T) {
+	// Given: a monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	if _, err := db.Table("monitors").WhereEq("id", monitor.ID).Update(client.Context(), db.Values{"target": "https://example.org/health"}); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+	if _, err := db.Table("monitors").WhereEq("id", monitor.ID).Update(client.Context(), db.Values{"target": "https://example.org/health"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// When: the user renames the monitor.
+	client.ActingAs(&user).Put(client.Route("monitors.update", "monitor", &monitor), monitorForm(map[string]string{"name": "Renamed", "target": "https://example.org/health"})).
+		AssertRedirectContains("/monitors")
+
+	// Then: the incident stays open.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 || found[0].ResolvedAt != nil {
+		t.Fatalf("incident should stay open: %+v", found)
+	}
+}
+
+func TestPausingKeepsTheIncidentOpen(t *testing.T) {
+	// Given: a monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+
+	// When: the user pauses the monitor.
+	client.ActingAs(&user).Post(client.Route("monitors.pause.store", "monitor", &monitor), nil).AssertRedirectContains("/monitors")
+
+	// Then: the incident stays open.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 || found[0].ResolvedAt != nil {
+		t.Fatalf("incident should stay open: %+v", found)
+	}
+}
