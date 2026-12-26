@@ -82,14 +82,19 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		// Locking the monitor before the insert keeps PostgreSQL from deadlocking
 		// between two checks of the same monitor.
-		if err := lockMonitor(ctx, monitor.ID); err != nil {
+		locked, found, err := lockMonitor(ctx, monitor.ID)
+		if err != nil {
 			return err
+		}
+		// A plain error keeps a deleted monitor from reading as a 404 for the whole sweep.
+		if !found {
+			return fmt.Errorf("monitor %d was deleted before its check was saved", monitor.ID)
 		}
 		if err := model.Create(ctx, &check); err != nil {
 			return err
 		}
 
-		return trackIncident(ctx, monitor, check)
+		return trackIncident(ctx, locked, check)
 	})
 }
 

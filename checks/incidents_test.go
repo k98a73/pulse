@@ -40,3 +40,15 @@ func TestOpensIncidentNeedsTheWholeStreakToFail(t *testing.T) {
 		})
 	}
 }
+
+func TestOpensIncidentAllowsAMonitorCheckedOnceAMinuteEvenWhenItsIntervalIsShorter(t *testing.T) {
+	base := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	streak := []models.Check{
+		{Ok: false, CheckedAt: base.Add(time.Minute + 2*time.Second), Target: new("https://example.com")},
+		{Ok: false, CheckedAt: base, Target: new("https://example.com")},
+	}
+
+	if !opensIncident(streak, "https://example.com", 30*time.Second) {
+		t.Fatal("a 30 second monitor checked every minute should still open an incident")
+	}
+}

@@ -34,15 +34,24 @@ func OpenIncidents(ctx context.Context, monitorIDs []int64) (map[int64]models.In
 }
 
 // lockMonitor serializes the check results of one monitor, so a concurrent
-// sweep cannot open a second incident for the same streak.
-func lockMonitor(ctx context.Context, monitorID int64) error {
-	_, err := model.Query[models.Monitor]().WhereEq("id", monitorID).LockForUpdate().First(ctx)
+// sweep cannot open a second incident for the same streak. It returns the row as
+// it is now, since the probe may have run against settings that were edited since.
+// found is false when the monitor was deleted.
+func lockMonitor(ctx context.Context, monitorID int64) (monitor models.Monitor, found bool, err error) {
+	monitors, err := model.Query[models.Monitor]().WhereEq("id", monitorID).LockForUpdate().Get(ctx)
+	if err != nil || len(monitors) == 0 {
+		return models.Monitor{}, false, err
+	}
 
-	return err
+	return monitors[0], true, nil
 }
 
 // trackIncident runs in the same transaction as the check it judges, after lockMonitor.
+// A paused monitor, or a check of a target it no longer has, is not judged.
 func trackIncident(ctx context.Context, monitor models.Monitor, check models.Check) error {
+	if monitor.IsPaused || check.Target == nil || *check.Target != monitor.Target {
+		return nil
+	}
 	monitorID := monitor.ID
 	open, err := OpenIncidents(ctx, []int64{monitorID})
 	if err != nil {
@@ -101,7 +110,7 @@ func opensIncident(streak []models.Check, target string, interval time.Duration)
 		if check.Target == nil || *check.Target != target {
 			return false
 		}
-		if i+1 < len(streak) && check.CheckedAt.Sub(streak[i+1].CheckedAt) > 2*interval {
+		if i+1 < len(streak) && check.CheckedAt.Sub(streak[i+1].CheckedAt) > 2*max(interval, time.Minute) {
 			return false
 		}
 	}
