@@ -70,6 +70,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	check := models.Check{
 		MonitorID: monitor.ID,
 		CheckedAt: checkedAt,
+		Target:    new(monitor.Target),
 	}
 	if monitor.Type == models.MonitorTypeTCP {
 		check = probeTCP(ctx, monitor, dial, check)

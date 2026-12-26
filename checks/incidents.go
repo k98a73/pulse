@@ -75,7 +75,7 @@ func openIncident(ctx context.Context, monitor models.Monitor) error {
 	if err != nil {
 		return err
 	}
-	if !opensIncident(streak, time.Duration(monitor.IntervalSeconds)*time.Second) {
+	if !opensIncident(streak, monitor.Target, time.Duration(monitor.IntervalSeconds)*time.Second) {
 		return nil
 	}
 
@@ -88,13 +88,17 @@ func openIncident(ctx context.Context, monitor models.Monitor) error {
 }
 
 // streak holds the newest checks first. A gap of more than two intervals, such
-// as a pause, breaks the streak, so failures on either side of it do not count together.
-func opensIncident(streak []models.Check, interval time.Duration) bool {
+// as a pause, or a check of another target, breaks the streak, so failures on
+// either side of it do not count together.
+func opensIncident(streak []models.Check, target string, interval time.Duration) bool {
 	if len(streak) < failuresToOpenIncident {
 		return false
 	}
 	for i, check := range streak {
 		if check.Ok {
+			return false
+		}
+		if check.Target == nil || *check.Target != target {
 			return false
 		}
 		if i+1 < len(streak) && check.CheckedAt.Sub(streak[i+1].CheckedAt) > 2*interval {

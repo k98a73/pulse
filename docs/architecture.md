@@ -61,7 +61,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 チェック結果の保存の前にモニターの行を `FOR UPDATE` でロックするので、同じモニターの判定が並行して走ることはありません。判定に失敗すると、そのチェック結果もロールバックされて残りません。イベントはトランザクションのコミット後に届きます。
 
-連続とみなすのは、間隔の 2 倍以内に続いた失敗だけです。一時停止のあとの失敗は、停止の前の失敗と連続とみなしません。通知の送信はまだ実装していないので、イベントを受け取るリスナーはありません。
+連続とみなすのは、間隔の 2 倍以内に続き、同じ監視先で行われた失敗だけです。一時停止のあとの失敗や、監視先を変える前の失敗は、連続とみなしません。チェック結果には、確認したときの監視先を `checks.target` に保存しています。通知の送信はまだ実装していないので、イベントを受け取るリスナーはありません。
 
 一覧と詳細の画面は、`resolved_at` が空の障害があるモニターを「Down」と表示します。
 
@@ -93,7 +93,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | `teams` | `name`、`slug` | テナント。ユーザーは 1 つのチームに属する |
 | `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
 | `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
-| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error` | チェックの 1 回の結果。`checked_at` に索引がある |
+| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
 | `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
 

@@ -185,3 +185,20 @@ func TestMonitorPagesReportTheOpenIncident(t *testing.T) {
 		AssertInertia("Monitors/Show").
 		AssertProp("monitor.open_incident.id", incident.ID)
 }
+
+func TestAFailureOnAnEditedTargetDoesNotCompleteAStreakOnTheOldTarget(t *testing.T) {
+	// Given: one failure on the old target.
+	client := tests.New(t).FreezeSecond()
+	oldDown := serve(t, http.StatusInternalServerError, "")
+	newDown := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, oldDown.URL)
+	runDueChecks(t, client)
+
+	// When: the target is edited and the new target also fails once.
+	sweep(t, client, monitor, newDown.URL)
+
+	// Then: no incident opens, because the two failures are on different targets.
+	if found := incidentsOf(t, client, monitor); len(found) != 0 {
+		t.Fatalf("got %d incidents, want 0", len(found))
+	}
+}
