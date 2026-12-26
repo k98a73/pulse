@@ -99,9 +99,9 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 		return trackIncident(ctx, locked, check)
 	})
-	// A listener of an incident event that fails after the commit leaves the check saved.
-	var held *db.AfterCommitError
-	if err != nil && !errors.As(err, &held) {
+	// A listener of an incident event that fails after the commit is reported by db.Transaction,
+	// which returns nil, so the saved check still gets its broadcast.
+	if err != nil {
 		return err
 	}
 
@@ -111,7 +111,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		slog.WarnContext(ctx, "Monitor check broadcast failed.", "monitor_id", monitor.ID, "error", dispatchErr)
 	}
 
-	return err
+	return nil
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {

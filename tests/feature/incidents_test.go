@@ -1,10 +1,14 @@
 package feature_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
 
+	laravel "go.laravel.com"
+	"go.laravel.com/broadcasttest"
 	"go.laravel.com/db"
 	"go.laravel.com/eventtest"
 	"go.laravel.com/laraveltest"
@@ -167,6 +171,41 @@ func TestAFailureAfterRecoveryNeedsTwoFailuresForANewIncident(t *testing.T) {
 	if found := incidentsOf(t, client, monitor); len(found) != 1 {
 		t.Fatalf("got %d incidents, want 1", len(found))
 	}
+}
+
+func TestAFailingIncidentListenerKeepsTheCheckAndStillBroadcasts(t *testing.T) {
+	// Given: a MonitorDown listener that fails, and a monitor one failure away from an incident.
+	listenerRan := false
+	failure := errors.New("pager is down")
+	client := tests.New(t, laraveltest.OptionFunc(func(_ testing.TB, options *laravel.Options) {
+		options.Listeners = append(options.Listeners, laravel.Listen(func(context.Context, events.MonitorDown) error {
+			listenerRan = true
+
+			return failure
+		}))
+	})).FreezeSecond()
+	broadcasts := broadcasttest.New(client)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	runDueChecks(t, client)
+
+	// When: the second failure opens the incident, and the listener fails after the commit.
+	// Then: the sweep still succeeds, because the database changes are already committed.
+	sweep(t, client, monitor, down.URL)
+
+	// Then: the check and the incident stay saved, and the failed-check broadcast still goes out.
+	if !listenerRan {
+		t.Fatal("the MonitorDown listener did not run")
+	}
+	if found := monitorChecks(t, client, monitor); len(found) != 2 {
+		t.Fatalf("got %d checks, want 2", len(found))
+	}
+	if found := incidentsOf(t, client, monitor); len(found) != 1 {
+		t.Fatalf("got %d incidents, want 1", len(found))
+	}
+	broadcasts.AssertBroadcasted(func(event events.MonitorChecked, _ broadcasttest.Broadcast) bool {
+		return event.MonitorID == monitor.ID && !event.Ok
+	})
 }
 
 func TestMonitorPagesReportTheOpenIncident(t *testing.T) {
