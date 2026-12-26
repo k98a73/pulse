@@ -12,6 +12,13 @@ interface Props {
     checks: Check[];
 }
 
+function statusLabel(monitor: Monitor, checks: Check[]): string {
+    if (monitor.is_paused) return 'Paused';
+    if (monitor.open_incident) return 'Down';
+    if (checks.length === 0) return 'Not checked yet';
+    return checks[0].ok ? 'Up' : 'Failing';
+}
+
 export default function Show({ monitor, checks }: Props) {
     const rows: [string, string][] = [
         ['Type', monitor.type === 'tcp' ? 'TCP port' : 'HTTP(S)'],
@@ -64,7 +71,7 @@ export default function Show({ monitor, checks }: Props) {
                         <Separator className="my-3" />
                         <div className="flex justify-between text-sm">
                             <span className="text-muted-foreground">Status</span>
-                            <span>{monitor.is_paused ? 'Paused' : monitor.open_incident ? 'Down' : 'Up'}</span>
+                            <span>{statusLabel(monitor, checks)}</span>
                         </div>
                         {monitor.open_incident && (
                             <div className="mt-3 flex justify-between text-sm">

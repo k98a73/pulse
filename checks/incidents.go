@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -32,14 +33,17 @@ func OpenIncidents(ctx context.Context, monitorIDs []int64) (map[int64]models.In
 	return open, nil
 }
 
-// trackIncident runs in the same transaction as the check it judges, so a
-// concurrent sweep cannot open a second incident for the same streak.
-func trackIncident(ctx context.Context, monitorID int64, check models.Check) error {
-	// Locking the monitor serializes transitions for that monitor.
-	if _, err := model.Query[models.Monitor]().WhereEq("id", monitorID).LockForUpdate().First(ctx); err != nil {
-		return err
-	}
+// lockMonitor serializes the check results of one monitor, so a concurrent
+// sweep cannot open a second incident for the same streak.
+func lockMonitor(ctx context.Context, monitorID int64) error {
+	_, err := model.Query[models.Monitor]().WhereEq("id", monitorID).LockForUpdate().First(ctx)
 
+	return err
+}
+
+// trackIncident runs in the same transaction as the check it judges, after lockMonitor.
+func trackIncident(ctx context.Context, monitor models.Monitor, check models.Check) error {
+	monitorID := monitor.ID
 	open, err := OpenIncidents(ctx, []int64{monitorID})
 	if err != nil {
 		return err
@@ -57,10 +61,11 @@ func trackIncident(ctx context.Context, monitorID int64, check models.Check) err
 		return nil
 	}
 
-	return openIncident(ctx, monitorID)
+	return openIncident(ctx, monitor)
 }
 
-func openIncident(ctx context.Context, monitorID int64) error {
+func openIncident(ctx context.Context, monitor models.Monitor) error {
+	monitorID := monitor.ID
 	streak, err := model.Query[models.Check]().
 		WhereEq("monitor_id", monitorID).
 		Latest("checked_at").
@@ -70,7 +75,7 @@ func openIncident(ctx context.Context, monitorID int64) error {
 	if err != nil {
 		return err
 	}
-	if !opensIncident(streak) {
+	if !opensIncident(streak, time.Duration(monitor.IntervalSeconds)*time.Second) {
 		return nil
 	}
 
@@ -82,13 +87,17 @@ func openIncident(ctx context.Context, monitorID int64) error {
 	return event.Dispatch(ctx, events.MonitorDown{MonitorID: monitorID, IncidentID: incident.ID})
 }
 
-// streak holds the newest checks first.
-func opensIncident(streak []models.Check) bool {
+// streak holds the newest checks first. A gap of more than two intervals, such
+// as a pause, breaks the streak, so failures on either side of it do not count together.
+func opensIncident(streak []models.Check, interval time.Duration) bool {
 	if len(streak) < failuresToOpenIncident {
 		return false
 	}
-	for _, check := range streak {
+	for i, check := range streak {
 		if check.Ok {
+			return false
+		}
+		if i+1 < len(streak) && check.CheckedAt.Sub(streak[i+1].CheckedAt) > 2*interval {
 			return false
 		}
 	}

@@ -2,13 +2,19 @@ package checks
 
 import (
 	"testing"
+	"time"
 
 	"app/models"
 )
 
 func TestOpensIncidentNeedsTheWholeStreakToFail(t *testing.T) {
-	failed := models.Check{Ok: false}
-	ok := models.Check{Ok: true}
+	base := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	interval := time.Minute
+	failed := models.Check{Ok: false, CheckedAt: base}
+	ok := models.Check{Ok: true, CheckedAt: base}
+	failedAfter := func(d time.Duration) models.Check {
+		return models.Check{Ok: false, CheckedAt: base.Add(d)}
+	}
 
 	cases := []struct {
 		name   string
@@ -20,10 +26,12 @@ func TestOpensIncidentNeedsTheWholeStreakToFail(t *testing.T) {
 		{"two failures", []models.Check{failed, failed}, true},
 		{"failure after success", []models.Check{failed, ok}, false},
 		{"success after failures", []models.Check{ok, failed}, false},
+		{"failures across a pause", []models.Check{failedAfter(time.Hour), failed}, false},
+		{"failures one interval apart", []models.Check{failedAfter(interval), failed}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := opensIncident(tc.streak); got != tc.want {
+			if got := opensIncident(tc.streak, interval); got != tc.want {
 				t.Fatalf("opensIncident = %v, want %v", got, tc.want)
 			}
 		})

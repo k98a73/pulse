@@ -79,11 +79,16 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	check.LatencyMS = time.Since(started).Milliseconds()
 
 	return db.Transaction(ctx, func(ctx context.Context) error {
+		// Locking the monitor before the insert keeps PostgreSQL from deadlocking
+		// between two checks of the same monitor.
+		if err := lockMonitor(ctx, monitor.ID); err != nil {
+			return err
+		}
 		if err := model.Create(ctx, &check); err != nil {
 			return err
 		}
 
-		return trackIncident(ctx, monitor.ID, check)
+		return trackIncident(ctx, monitor, check)
 	})
 }
 
