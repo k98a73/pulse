@@ -1,9 +1,14 @@
 package feature_test
 
 import (
+	"bytes"
 	"fmt"
+	"log"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +55,60 @@ func TestRunDueChecksBroadcastsAFailedCheck(t *testing.T) {
 	broadcasts.AssertBroadcasted(func(event events.MonitorChecked, _ broadcasttest.Broadcast) bool {
 		return event.MonitorID == monitor.ID && !event.Ok
 	})
+}
+
+func TestRunDueChecksSurvivesAFailedBroadcast(t *testing.T) {
+	// Given: two due monitors, and a Reverb server that refuses every connection.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.Close()
+	client := tests.New(t, reverbConnection(), laraveltest.Env(map[string]string{
+		"REVERB_HOST": host,
+		"REVERB_PORT": port,
+	})).FreezeSecond()
+	server := serve(t, http.StatusOK, "ok")
+	monitors := []models.Monitor{dueMonitor(client, server.URL), dueMonitor(client, server.URL)}
+	logs := captureLogs(t)
+
+	// When: the sweep runs.
+	// Then: it succeeds despite the failed broadcasts.
+	runDueChecks(t, client)
+
+	// Then: every monitor's result is saved and its broadcast failure is logged as a warning.
+	for _, monitor := range monitors {
+		if found := monitorChecks(t, client, monitor); len(found) != 1 || !found[0].Ok {
+			t.Errorf("expected one ok check for monitor %d, got %+v", monitor.ID, found)
+		}
+		warning := fmt.Sprintf(`level=WARN msg="Monitor check broadcast failed." monitor_id=%d error=`, monitor.ID)
+		if !strings.Contains(logs.String(), warning) {
+			t.Errorf("expected %q in the logs, got:\n%s", warning, logs.String())
+		}
+	}
+	if !strings.Contains(logs.String(), "connection refused") {
+		t.Errorf("expected the connection error in the logs, got:\n%s", logs.String())
+	}
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+
+	// slog.SetDefault also redirects the log package, and restoring slog alone does not undo that.
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+	logs := &bytes.Buffer{}
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+
+	return logs
 }
 
 func TestTeamMemberMaySubscribeToTheirTeamChannel(t *testing.T) {
