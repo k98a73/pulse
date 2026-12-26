@@ -28,10 +28,12 @@ Read this when working on deployment, production configuration, CI, or repositor
 
 ## Production monitoring
 
-Production runs on Cloud Run (service `pulse`, project `pulse-517508`, asia-northeast1) as one container: `serve` (plus Reverb when enabled; see `docker-entrypoint.sh`). Checks and the daily roll-up are driven by Cloud Scheduler (see "Scheduled work" below). Monitoring layers:
+`<gcp-project-id>` and `<notification-email>` are placeholders. The real GCP project ID is in the `production` GitHub environment variables, and the notification address is the email channel in Cloud Monitoring.
+
+Production runs on Cloud Run (service `pulse`, project `<gcp-project-id>`, asia-northeast1) as one container: `serve` (plus Reverb when enabled; see `docker-entrypoint.sh`). Checks and the daily roll-up are driven by Cloud Scheduler (see "Scheduled work" below). Monitoring layers:
 
 - **Uptime check**: Cloud Monitoring uptime check `pulse-up` probes `https://pulse.k98a73.com/up` every 60s from USA/EUROPE/ASIA_PACIFIC (5 checker locations, ~216k executions/month, within the 1M free allotment). Alert policy "Pulse /up uptime check failing" fires when 2+ regions fail for 3 minutes. UptimeRobot watches the `run.app` URL independently, so a domain/Cloudflare failure can be told apart from an app failure.
-- **Cloud Run alerts**: "Pulse 5xx responses spiking" (>5 5xx in 5 minutes) and "Pulse memory utilization high" (median >85% for 5 minutes), both notifying the `delpiero8731@gmail.com` email channel.
+- **Cloud Run alerts**: "Pulse 5xx responses spiking" (>5 5xx in 5 minutes) and "Pulse memory utilization high" (median >85% for 5 minutes), both notifying the `<notification-email>` email channel.
 - **Error tracking**: Sentry via `SENTRY_DSN` (slog handler + report hook in `bootstrap/app.go`); traces via the `OTEL_EXPORTER_OTLP_TRACES_*` variables in `.env.example`. Keep `OTEL_TRACES_SAMPLER_ARG` low (0.1) to stay inside the free 5M spans/month.
 - **Background heartbeats**: `POST /cron/check-runs` pings `HEALTHCHECKS_SCHEDULER_PING_URL` after a sweep succeeds, so a failing sweep goes silent too. The queue heartbeat (`HEALTHCHECKS_QUEUE_PING_URL`) no longer runs in production because there is no queue worker; its Healthchecks check must be paused or deleted by hand (see the deploy steps). Empty URLs disable the pings (local dev). Recommended Healthchecks.io settings for the scheduler check: period 2 minutes, grace 5 minutes.
 - **External watchdog**: UptimeRobot (free) watches `/up` independently of GCP so a GCP-wide outage or project misconfiguration still pages us.
@@ -61,33 +63,33 @@ Scheduler jobs are created before the merge in a paused state. The old revision 
 
 1. **Before merging**, create the token and store it in Secret Manager. Generate it locally and never print it. The runtime service account needs `roles/secretmanager.secretAccessor` on the secret.
    ```sh
-   openssl rand -hex 32 | tr -d '\n' | gcloud secrets create pulse-cron-token --data-file=- --project=pulse-517508
-   gcloud run services update pulse --project=pulse-517508 --region=asia-northeast1 \
+   openssl rand -hex 32 | tr -d '\n' | gcloud secrets create pulse-cron-token --data-file=- --project=<gcp-project-id>
+   gcloud run services update pulse --project=<gcp-project-id> --region=asia-northeast1 \
      --update-secrets=CRON_TOKEN=pulse-cron-token:latest
    ```
    The current revision still runs the old code, which ignores `CRON_TOKEN`. CI does not pass `CRON_TOKEN`, so later deploys should keep it. The reference does not state that `--update-secrets` merges with existing secrets. It is inferred from the contrast with `--set-secrets`, so check the existing env and secrets with `gcloud run services describe` after this command.
 2. **Before merging**, create both jobs and pause them at once. Read the token into the shell without echoing it, then pass it in the header. The old revision does not serve `/cron/*`, but the jobs are paused, so nothing fires.
    ```sh
    read -rs CRON_TOKEN && export CRON_TOKEN
-   gcloud scheduler jobs create http pulse-due-checks --project=pulse-517508 --location=asia-northeast1 \
+   gcloud scheduler jobs create http pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1 \
      --schedule='* * * * *' --time-zone=Etc/UTC \
      --uri=https://pulse.k98a73.com/cron/check-runs --http-method=POST \
      --headers="Authorization=Bearer ${CRON_TOKEN}" --attempt-deadline=300s
-   gcloud scheduler jobs create http pulse-uptime-rollups --project=pulse-517508 --location=asia-northeast1 \
+   gcloud scheduler jobs create http pulse-uptime-rollups --project=<gcp-project-id> --location=asia-northeast1 \
      --schedule='5 0 * * *' --time-zone=Etc/UTC \
      --uri=https://pulse.k98a73.com/cron/uptime-rollups --http-method=POST \
      --headers="Authorization=Bearer ${CRON_TOKEN}" --attempt-deadline=300s
-   gcloud scheduler jobs pause pulse-due-checks --project=pulse-517508 --location=asia-northeast1
-   gcloud scheduler jobs pause pulse-uptime-rollups --project=pulse-517508 --location=asia-northeast1
+   gcloud scheduler jobs pause pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs pause pulse-uptime-rollups --project=<gcp-project-id> --location=asia-northeast1
    unset CRON_TOKEN
    ```
 3. **Merge to `main`.** CI deploys the image with `--min-instances=0 --cpu-throttling` and `QUEUE_CONNECTION=sync`. Checks are not run until step 4.
 4. **Immediately after the deploy**, resume both jobs, trigger the due-checks job by hand, and confirm the result:
    ```sh
-   gcloud scheduler jobs resume pulse-due-checks --project=pulse-517508 --location=asia-northeast1
-   gcloud scheduler jobs resume pulse-uptime-rollups --project=pulse-517508 --location=asia-northeast1
-   gcloud scheduler jobs run pulse-due-checks --project=pulse-517508 --location=asia-northeast1
-   gcloud scheduler jobs describe pulse-due-checks --project=pulse-517508 --location=asia-northeast1
+   gcloud scheduler jobs resume pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs resume pulse-uptime-rollups --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs run pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs describe pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    ```
    The `run` command's reference does not say what it returns, so check the attempt's result in the `describe` output or the job's logs. A `204` from `POST /cron/check-runs` is the expected result. Then check that the Healthchecks scheduler check turns green.
 5. **Pause the queue Healthchecks check** (`HEALTHCHECKS_QUEUE_PING_URL`) by hand in the Healthchecks.io dashboard. Nothing pings it any more.
@@ -98,8 +100,8 @@ Not verified: the maximum `--attempt-deadline` for HTTP targets (the reference g
 
 ### Rollback
 
-1. Pause both jobs: `gcloud scheduler jobs pause pulse-due-checks --project=pulse-517508 --location=asia-northeast1` and the same for `pulse-uptime-rollups`.
-2. Send all traffic to the previous revision, which still has `min=1`, `no-cpu-throttling`, and the queue worker: `gcloud run services update-traffic pulse --project=pulse-517508 --region=asia-northeast1 --to-revisions=<previous-revision>=100`. The reference confirms the `REVISION-NAME=PERCENTAGE` form. How to list the previous revision's name is not verified: check the Cloud Console, or `gcloud run revisions list` (not checked against the reference).
+1. Pause both jobs: `gcloud scheduler jobs pause pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1` and the same for `pulse-uptime-rollups`.
+2. Send all traffic to the previous revision, which still has `min=1`, `no-cpu-throttling`, and the queue worker: `gcloud run services update-traffic pulse --project=<gcp-project-id> --region=asia-northeast1 --to-revisions=<previous-revision>=100`. The reference confirms the `REVISION-NAME=PERCENTAGE` form. How to list the previous revision's name is not verified: check the Cloud Console, or `gcloud run revisions list` (not checked against the reference).
 3. Revert the commit on `main` so the next CI deploy does not roll the service forward again. Re-enable the queue Healthchecks check. Resume the jobs only once the code with the routes is back.
 
 The claim before each probe keeps the two sides from double-storing checks during the switch, so running the old revision and the jobs together for a short time is safe.
