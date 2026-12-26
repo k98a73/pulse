@@ -39,9 +39,8 @@ body{
   color:var(--text);
   background:var(--bg);
 }
-code,pre{font-family:"Noto Sans Mono",ui-monospace,Menlo,Consolas,monospace}
+code{font-family:"Noto Sans Mono",ui-monospace,Menlo,Consolas,monospace}
 code{background:var(--surface);border:1px solid var(--surface-border);border-radius:4px;padding:0 4px;font-size:.875em}
-pre code{background:none;border:0;padding:0;font-size:inherit}
 a{color:var(--link);text-decoration:underline}
 a:hover{text-decoration-thickness:2px}
 .container{max-width:880px;margin:0 auto;padding:0 16px}
@@ -62,12 +61,12 @@ h3{font-size:18px;line-height:1.5;margin:32px 0 8px}
 p{margin:12px 0}
 ul{padding-left:24px}
 li{margin:4px 0}
-.lead{font-size:17px}
+td ul{margin:0;padding-left:20px}
+.checks{list-style:none;padding:0}
+.checks li{margin:12px 0}
 table{border-collapse:collapse;width:100%;font-size:16px;margin:16px 0}
-caption{text-align:left;font-size:14px;color:var(--muted);padding-bottom:8px}
 th,td{border:1px solid var(--border);padding:8px 12px;text-align:left;vertical-align:top}
 th{background:var(--surface);font-weight:700}
-td.stat{white-space:nowrap;text-align:right}
 .add{color:var(--add);font-weight:700}
 .del{color:var(--del);font-weight:700}
 .verdict{display:inline-block;padding:0 10px;border-radius:9999px;font-size:14px;font-weight:700;line-height:1.8;white-space:nowrap}
@@ -83,10 +82,7 @@ td.stat{white-space:nowrap;text-align:right}
 .risk-panel.r-low .level{color:var(--good-fg)}
 .risk-panel.r-medium .level{color:var(--mid-fg)}
 .risk-panel.r-high .level{color:var(--bad-fg)}
-.risk-panel .note{margin:0;flex:1}
-figure.diagram{margin:16px 0}
-figure.diagram figcaption{font-size:14px;color:var(--muted);margin-bottom:4px}
-figure.diagram pre{margin:0;padding:16px;background:var(--surface);border:1px solid var(--surface-border);border-radius:8px;overflow-x:auto;font-size:13px;line-height:1.6}
+.risk-panel .note{margin:0;flex:1 1 240px}
 footer{border-top:1px solid var(--border-soft);padding:16px 0 32px;font-size:14px;color:var(--muted)}
 footer code{border:0;background:none;padding:0;color:inherit}
 @media (max-width:640px){
@@ -116,6 +112,7 @@ footer code{border:0;background:none;padding:0;color:inherit}
     <p class="eyebrow">PR レポート</p>
     <h1><a href="{{PR_URL}}">#{{PR_NUMBER}} {{PR_TITLE}}</a></h1>
     <dl class="meta">
+      <div><dt>対象コミット</dt><dd><code>{{HEAD_SHA}}</code></dd></div>
       <div><dt>ブランチ</dt><dd><code>{{HEAD_BRANCH}}</code> → <code>{{BASE_BRANCH}}</code></dd></div>
       <div><dt>作成者</dt><dd>{{AUTHOR}}</dd></div>
       <div><dt>変更量</dt><dd><span class="add">+{{ADDITIONS}}</span> <span class="del">−{{DELETIONS}}</span> / {{FILE_COUNT}} ファイル</dd></div>
@@ -124,36 +121,21 @@ footer code{border:0;background:none;padding:0;color:inherit}
   </div>
 </header>
 <main class="container">
-  <section id="changes">
-    <h2>変更点の解説</h2>
-    <p class="lead">{{CHANGE_OVERVIEW}}</p>
-    <h3>主な変更</h3>
-    <ul>
-      {{KEY_CHANGES}}
-    </ul>
-    <h3>ファイル別の変更</h3>
-    <table>
-      <thead>
-        <tr><th scope="col">ファイル</th><th scope="col">種別</th><th scope="col">変更内容</th><th scope="col" class="stat">差分</th></tr>
-      </thead>
-      <tbody>
-        {{FILE_TABLE_ROWS}}
-      </tbody>
-    </table>
-    <!-- OPTIONAL: keep only if a figure aids understanding; otherwise delete the whole figure block -->
-    <figure class="diagram">
-      <figcaption>{{DIAGRAM_CAPTION}}</figcaption>
-      <pre>{{DIAGRAM}}</pre>
-    </figure>
-    <!-- /OPTIONAL -->
+  <section id="verdict">
+    <h2>結論</h2>
+    <div class="risk-panel r-{{VERDICT_CLASS}}">
+      <span class="label">推奨判断</span>
+      <span class="level">{{VERDICT_LABEL}}</span>
+      <p class="note">{{VERDICT_REASON}}</p>
+    </div>
+  </section>
+  <section id="checks">
+    <h2>レビュアーが確認すること</h2>
+    {{CHECK_GROUPS}}
   </section>
   <section id="risk">
     <h2>マージリスク評価</h2>
-    <div class="risk-panel r-{{RISK_LEVEL}}">
-      <span class="label">総合リスク</span>
-      <span class="level">{{RISK_LABEL}}</span>
-      <p class="note">{{RISK_SUMMARY}}</p>
-    </div>
+    <p>総合リスク: <span class="verdict v-{{RISK_CLASS}}">{{RISK_LABEL}}</span></p>
     <table>
       <thead>
         <tr><th scope="col">観点</th><th scope="col">判定</th><th scope="col">リスクを高めるギャップ</th></tr>
@@ -162,12 +144,6 @@ footer code{border:0;background:none;padding:0;color:inherit}
         {{RISK_ROWS}}
       </tbody>
     </table>
-    <!-- OPTIONAL: keep only if gaps need a detailed explanation -->
-    <h3>ギャップの詳細</h3>
-    <ul>
-      {{GAP_DETAILS}}
-    </ul>
-    <!-- /OPTIONAL -->
   </section>
 </main>
 <footer>

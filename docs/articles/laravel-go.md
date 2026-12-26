@@ -374,3 +374,105 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因: `advanceSchedule` は `next_check_at` を「チェック完了時刻 + interval」にする。30 秒後の tick の時点ではまだ期限前になり、次の tick（10 秒後）まで待つ。
 - 対処: 次回を前回の `next_check_at` から interval の倍数で数え、期限の判定に 1 秒の余裕を持たせた。tick の起動時刻は秒未満で揺れるため、余裕がないと期限と tick が重なるモニターで間隔が乱れる。
 - 気づき方: テストでは時刻を固定するため見えにくい。本番の `checks.checked_at` の差分を集計して分かった。
+
+## 日次集計の upsert と `db.Table` の集計で詰まったところ（K98-69）
+
+- 症状: 日次集計を書くにあたり、再実行で件数が二重に積み上がらないようにしたかった。また `sum(case when ok ...)` を SQL で書くと DB ごとに真偽値の扱いが違うか心配だった。
+- 対処: `db.Table("checks")` の `Select` / `SelectRaw` / `GroupBy` / `Get[T]` で、モニターごとの ok 数と総数を 1 クエリで取った。集計結果は `db.Table("uptime_daily").Upsert(..., []string{"monitor_id","date"}, []string{"ok_count","total_count"})` で置き換える。値は加算ではなく再計算した値で上書きするため、同じ日を何度集計しても件数は変わらない。
+- 良かった点: `Upsert` の第 2 引数（一意キー）と第 3 引数（更新列）を分けて書くだけで、`ON CONFLICT` / `ON DUPLICATE KEY` の方言差が見えない。SQLite の `sum(case when ok then 1 else 0 end)` は boolean 列でも問題なく動いた。
+- 注意: ドキュメントでは `Upsert` の一意キー列には一意インデックスが必要とされている。このため `table.Unique("monitor_id", "date")` をマイグレーションに入れた。
+- 気づき方: `Date` 型の列に `time.Time` を入れて読み戻せるかは、テストで実際に読み出して確かめた。
+- 良かった点: モデルの `TableName()` を実装すると `UptimeDaily` を `uptime_daily` にできる。規約どおりの複数形（`uptime_dailies`）にならないので、既存テーブル名に合わせる場合は必ず書く。
+
+## 大きいテーブルへの index 追加と migration の巻き戻し（K98-69）
+
+`checks` テーブルの `checked_at` に単独 index を追加した記録。
+
+### 背景
+
+- go.laravel.com v0.4.0。`checks` の既存 index は `(monitor_id, checked_at)` だけで、`checked_at` だけで絞る日次集計と保持期間の削除には効かない
+- 0006 の migration は main に入っており、本番にも適用済みとみなした。そのため既存の migration は編集せず、新しい migration `0001_01_01_000008_add_checked_at_index_to_checks_table` を追加した
+
+### 全体の流れ
+
+1. 0006 が適用済みかを確認し、新規 migration にすると決めた
+2. `schema.Alter` で `table.Index("checked_at").Online()` を書き、`migrations.All` に `NoTransaction: true` 付きで登録した
+3. SQLite の一時 DB で migrate し、EXPLAIN QUERY PLAN を変更前後で比べた
+
+### ハマりポイントと確認した事実
+
+#### 1. Down も rollback もない
+
+`docs/migrations.md` に「Migrations only run forward: there's no `down` function or rollback command.」とある。`db/migrate.go` にも巻き戻し機能はない。
+原因: framework v0.4.0 の設計。本番のデータ損失を避けるため、巻き戻しではなく新しい前進の migration で直す方針。
+対処: Down は作れなかった。巻き戻しが必要なら新しい migration で `DROP INDEX` するか、手動で `DROP INDEX` する。
+
+#### 2. 大きいテーブルへの index 追加は Online() と NoTransaction が要る
+
+`docs/schema.md` の「Changing large tables」では、PostgreSQL で `CREATE INDEX` は構築中に書き込みをブロックするとある。`.Online()` で `CREATE INDEX CONCURRENTLY` になり、トランザクション内では実行できないため、`migrations.All` の登録に `NoTransaction: true` が要る。
+対処: `table.Index("checked_at").Online()` と `NoTransaction: true` を付けた。SQLite では `.Online()` は無視される。
+
+#### 3. CONCURRENTLY が失敗すると INVALID な index が残り得る
+
+`NoTransaction` の migration は、成功したときだけ migrations テーブルに記録される（`db/migrate.go` の `run`）。途中で失敗すると INVALID な index が残る可能性があり、再実行前に手動で DROP が要る可能性がある。
+注意: PostgreSQL では未検証。ここに書いたのは framework のソースと docs から読み取った内容だけ。
+
+### 確認した EXPLAIN（SQLite のみ）
+
+- stats ありでは、範囲クエリは追加前後とも複合 index の skip-scan を選んだ。`MIN(checked_at)` と `DELETE` は新 index を使った。
+- stats なしでは、追加前は範囲クエリと `DELETE` が `SCAN` になり、追加後は新 index の `SEARCH` になった。
+- つまり SQLite の結果は stats の有無で変わる。PostgreSQL での効果は未確認。
+
+### 記事化するときの切り口候補
+
+- 「framework が Down を持たないとき、大きいテーブルの index 変更をどう安全に進めるか」
+- 「NoTransaction と Online() の組み合わせと、失敗時に残る INVALID index の扱い」
+
+### 掲載時の注意
+
+- 本番の接続情報、プロジェクト ID、メールアドレスは書いていない
+
+## スケジュールタスクの失敗はどこに届くか（K98-69）
+
+- 症状: 夜間タスクが失敗したとき、PR レポートで「通知がない」と書いた。framework のソースを読むと誤りだった。
+- 確認した事実: `schedule.Run` は error を返したタスクを `reportFailure` に渡す。アプリの `Errors.Report` は `web.Kernel.Report` 経由で呼ばれ、`reportError` が Sentry に送る。
+- 注意: `Kernel.Report` は `isFault` を通ったエラーだけを報告する。`StatusOf` は装飾のない error を 500 とみなすため、DB エラーは報告される。`web.Abort` で選んだ 4xx や、原因のない `*web.Error` は報告されない。
+- 気づき方: レポートの指摘は「framework が通知しない」という推測だった。`go mod download go.laravel.com@v0.4.0` でソースを取り、`scope.go` と `web/error.go` を読んで確かめた。
+- 良かった点: 失敗通知の仕組みを新しく作らずに済んだ。Sentry の issue アラートが有効かどうかは、コードからは分からない。
+- 本番 DB の PostgreSQL 固有の挙動は、CI の PostgreSQL ジョブで確かめる。ローカルに PostgreSQL がない環境では、この検証は未了のままになる。
+
+## Cloud Scheduler から HTTP で定期処理を呼ぶ (K98-78)
+
+常駐の `schedule:work` をやめ、Cloud Scheduler から `Bare` ルートを叩く構成にしたときの気づき。
+
+### 気づき
+
+- `laravel.Routes.Bare` は prefix・session・CSRF を付けないルートを登録できる。外部からの定期呼び出しや webhook に向く。認証は自前の middleware で行う必要がある。
+- ルートの既定 timeout は 30 秒。長い定期処理は `Timeout(...)` を付けないと 503 になる。timeout 時は request の context が cancel されるので、途中で止めたくない処理は cancel 前に開始を打ち切る設計にする (本件では開始を 150 秒で打ち切り、残りは次回に回した)。
+- `model.Query[T]().Update(...)` は一致した行数を返す。`next_check_at` を条件付き更新して影響行数を見れば、二重実行のガードになる。結果を保存してから更新すると、二重保存が起きる。
+- `httpclienttest` の fake は、`httpclient` 経由の通信を広く捕まえる。ping の URL を指定して `AssertSent` / `AssertNotSent` で確かめる方が安全。`AssertNothingSent` は他の通信でも失敗する。
+- `queue` の既定は `database`。DATABASE_URL があっても `QUEUE_CONNECTION=sync` にすれば、キューに積まれた処理は dispatch 時に同期実行される。worker を持たない構成では、積んだ処理が消えずに即時実行されるかどうかを確認すること。framework が自動で queue するもの (mail の `Queue`、notification の `Queue`、queued listener) は、使っていなければ影響しない。
+- `laraveltest` の `Env` で環境変数を上書きすると、認証なし・誤トークン・未設定の拒否を同じ test 内で確かめられる。
+
+## `Online()` の索引作成が PostgreSQL で止まる（migrator の lock と並行作成が衝突）
+
+- 症状: `schema.Alter(...).Index("checked_at").Online()` を入れた migration が、PostgreSQL で永久に待った。テストの初期化（`tests.New` の `Fresh`）でも同じ migration で止まり、テストが 10 分で panic した。
+- 原因: 再現した状態では、migrator が migration の lock 用トランザクション（`pg_advisory_xact_lock`）を migration の実行中ずっと開けたままにしていた。`create index concurrently` は、開いているトランザクションが終わるまで待つ。そのため待ちが解けなかった。`NoTransaction: true` を付けても同じで、待ちは解けなかった。
+- 対処: `.Online()` と `NoTransaction` を外し、通常の索引作成に戻した。その代わり、作成中は `checks` への書き込みが待つ。本番の `checks` が大きくなったら、索引を別の手順で作ることを検討する。
+- 気づき方: `pg_stat_activity` で「idle in transaction」と `create index concurrently` の wait_event（virtualxid）を見て分かった。ローカルでは PostgreSQL 16 を非 root ユーザーで起動して再現した。
+- 注意: `docs/schema.md` の説明どおり `NoTransaction` を付ける方法は、この migrator では止まった。本番で `migrate` を実行したときも同じになる可能性があるため、確認せずに `Online()` を使わないこと。
+
+## 総計の `Max[*time.Time]` / `Min[*time.Time]` で CodeQL の Go 解析が落ちる（K98-69）
+
+- 症状: PR の「Analyze (go)」が、extractor の panic `Object has no scope: func (*go.laravel.com/db.Query).Max[V any]` で失敗した。`main` は通っていた。
+- 原因（推定）: 失敗したのは、ジェネリックなメソッドを呼ぶ箇所を含むファイルの抽出。github/codeql#23457 が同じ panic を報告しており、CodeQL 2.28.0 で修正されたとされる。ただし `main` にも `r.Validate[T]()` のようなジェネリックメソッドの呼び出しがあり、それは通っていた。このため、ジェネリックメソッド全般が原因とは断定できない。
+- 対処: `Max[*time.Time]` / `Min[*time.Time]` を `SelectRaw("max(date)")` / `SelectRaw("min(checked_at)")` と `FirstInto(ctx, &value)` に置き換えた。`FirstInto` は集計結果の 1 行を読み、値がなければ `nil` が入る。`Max` / `Min` が内部で使う `scanOne` と同じ経路なので、SQLite の文字列日時の読み方も変わらない。
+- 確認: 空テーブル、既存の集計行がある場合、チェックが 1 件もない場合を、テストで確かめた。CodeQL の成功は push 後の CI で確認が必要。
+
+## checked_at の索引を通常の CREATE INDEX のままにした理由（K98-69）
+
+- 判断: `checks.checked_at` の索引は `Online()` を付けず、通常の `create index` のままにした。PostgreSQL では索引の構築中、`checks` への書き込みが待つ。
+- 根拠（framework v0.4.0 のソース）: `db/schema_grammar.go` は、`Online()` がないとき `create index <name> on checks (checked_at)` を出す。`Online()` のときだけ `concurrently` を付ける。
+- 規模の見積もり: `checks` の記録は 2026-12-22 のチェックエンジン導入（#8）から始まる。モニターは 1 チームあたり最大 50 件（`models.MaxMonitorsPerTeam`）、最短 60 秒間隔なので、1 件のモニターは 1 日 1,440 行を書く。導入から数日なら、全チームの合計でも数十万行を超えにくい。この規模の通常の索引作成は秒単位で終わる。
+- 判断の理由: `Online()` は `NoTransaction` と組み合わせる必要があるが、この migrator では `create index concurrently` が開いたままのトランザクションを待ち続けて止まった（上の記録）。止まるリスクの方が、数秒の書き込み待ちより大きい。
+- 再検討の条件: `checks` が数千万行を超えたら、別の手順（空の索引を並行で作る・深夜に流す）を検討する。

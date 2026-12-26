@@ -506,3 +506,34 @@ func TestRunDueChecksRejectsANonPublicTCPTarget(t *testing.T) {
 		t.Errorf("expected non-public-address error, got %v", found[0].Error)
 	}
 }
+
+func TestRunDueChecksLeavesMonitorsDueWhenTheBudgetIsSpent(t *testing.T) {
+	// Given: a due monitor whose endpoint must not be called, and a sweep with no budget left.
+	client := tests.New(t).FreezeSecond()
+	hit := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	monitor := dueMonitor(client, server.URL)
+
+	// When: the sweep runs with a zero budget, so no monitor may start.
+	if err := checks.RunDueChecksWithBudget(client.Context(), http.DefaultTransport, testDialer, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: nothing is probed or stored, and the monitor keeps its due time for the next sweep.
+	if hit {
+		t.Error("expected the endpoint not to be probed")
+	}
+	client.AssertDatabaseCount("checks", 0)
+
+	updated, err := model.Find[models.Monitor](client.Context(), monitor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.NextCheckAt == nil || !updated.NextCheckAt.Equal(*monitor.NextCheckAt) {
+		t.Errorf("expected next_check_at to stay %v, got %v", monitor.NextCheckAt, updated.NextCheckAt)
+	}
+}

@@ -10,4 +10,6 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000004_add_team_id_to_users_table", Run: addTeamIDToUsersTable},
 	{Name: "0001_01_01_000005_create_monitors_table", Run: createMonitorsTable},
 	{Name: "0001_01_01_000006_create_checks_table", Run: createChecksTable},
+	{Name: "0001_01_01_000007_create_uptime_daily_table", Run: createUptimeDailyTable},
+	{Name: "0001_01_01_000008_add_checked_at_index_to_checks_table", Run: addCheckedAtIndexToChecksTable},
 }

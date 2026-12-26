@@ -107,6 +107,39 @@ jobs:
               env:
                   DATABASE_URL: sqlite:storage/database.sqlite
 
+    # Production runs on PostgreSQL, so the daily roll-up runs against one here too.
+    go-postgres:
+        name: Go (PostgreSQL)
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        services:
+            postgres:
+                image: postgres:17
+                env:
+                    POSTGRES_HOST_AUTH_METHOD: trust
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        steps:
+            - uses: actions/checkout@v6.1.0
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-go@v6.5.0
+              with:
+                  go-version-file: go.mod
+
+            - name: Test uptime roll-up, check engine, and cron routes
+              run: go test ./tests/feature -run 'RollUp|RunDueChecks|Cron' -count=1
+              env:
+                  DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+
     frontend:
         name: Frontend
         needs: changes
@@ -278,8 +311,8 @@ jobs:
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --port=8080 \
                       --update-secrets='APP_KEY=pulse-app-key:latest,DATABASE_URL=pulse-database-url:latest,/secrets/supabase-ca.crt=pulse-supabase-ca:latest' \
-                      --update-env-vars="APP_ENV=production,APP_DEBUG=false,APP_URL=$APP_URL,LOG_CHANNEL=stderr,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=database,DB_MAX_CONNECTIONS=3,BROADCAST_CONNECTION=log,REVERB_ENABLED=false" \
-                      --min-instances=1 --max-instances=1 --no-cpu-throttling \
+                      --update-env-vars="APP_ENV=production,APP_DEBUG=false,APP_URL=$APP_URL,LOG_CHANNEL=stderr,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=sync,DB_MAX_CONNECTIONS=3,BROADCAST_CONNECTION=log,REVERB_ENABLED=false" \
+                      --min-instances=0 --max-instances=1 --cpu-throttling \
                       --quiet
 
                   status=$(curl --silent --show-error --fail --retry 8 --retry-all-errors \

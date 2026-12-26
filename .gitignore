@@ -46,3 +46,8 @@ go.work.sum
 /storage/framework/sessions
 /storage/logs
 .playwright-mcp/
+
+# code-proof (Lean) のビルド成果物と検証結果
+.lake/
+.agents/skills/code-proof/**/__pycache__/
+/.code-proof/

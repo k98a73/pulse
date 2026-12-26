@@ -30,6 +30,12 @@ func RunDueChecks(ctx context.Context) error {
 }
 
 func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dialer) error {
+	return RunDueChecksWithBudget(ctx, transport, dial, dueChecksBudget)
+}
+
+// RunDueChecksWithBudget stops starting monitors once budget has passed since the sweep began.
+func RunDueChecksWithBudget(ctx context.Context, transport http.RoundTripper, dial Dialer, budget time.Duration) error {
+	started := time.Now()
 	due, err := model.Query[models.Monitor]().
 		WhereEq("is_paused", false).
 		WhereLe("next_check_at", date.Now(ctx).Add(scheduleTolerance)).
@@ -42,6 +48,11 @@ func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dia
 
 	// Returning a monitor's error to task.Map would cancel every other team's checks.
 	failures, err := task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (error, error) {
+		// Monitors not started within the budget stay due for the next sweep.
+		if budgetExhausted(started, budget) {
+			return nil, nil
+		}
+
 		return run(ctx, monitor, transport, dial), nil
 	})
 
@@ -49,10 +60,16 @@ func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dia
 }
 
 func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, dial Dialer) error {
+	checkedAt := date.Now(ctx)
+	claimed, err := claimSchedule(ctx, monitor, checkedAt)
+	if err != nil || !claimed {
+		return err
+	}
+
 	started := time.Now()
 	check := models.Check{
 		MonitorID: monitor.ID,
-		CheckedAt: date.Now(ctx),
+		CheckedAt: checkedAt,
 	}
 	if monitor.Type == models.MonitorTypeTCP {
 		check = probeTCP(ctx, monitor, dial, check)
@@ -61,13 +78,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
 
-	return db.Transaction(ctx, func(ctx context.Context) error {
-		if err := model.Create(ctx, &check); err != nil {
-			return err
-		}
-
-		return advanceSchedule(ctx, monitor, check.CheckedAt)
-	})
+	return model.Create(ctx, &check)
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {
@@ -135,17 +146,28 @@ func storableError(err error) string {
 	return message[:end]
 }
 
-func advanceSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.Time) error {
-	// Counting from the previous due time, not from completion, keeps the cadence.
+// Claiming before the probe means a sweep that read the same due row finds it
+// already moved on, so one due time produces one check. The conditional update
+// also keeps a pause or a newer schedule that lands during the probe.
+func claimSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.Time) (bool, error) {
+	// Counting from the previous due time, not from the sweep, keeps the cadence.
 	// Periods missed before this check started are skipped rather than replayed.
 	interval := time.Duration(monitor.IntervalSeconds) * time.Second
 	periods := checkedAt.Sub(*monitor.NextCheckAt)/interval + 1
 	nextCheckAt := monitor.NextCheckAt.Add(periods * interval)
-	_, err := model.Query[models.Monitor]().
+	claimed, err := model.Query[models.Monitor]().
 		WhereEq("id", monitor.ID).
 		WhereEq("is_paused", false).
 		WhereEq("next_check_at", *monitor.NextCheckAt).
 		Update(ctx, db.Values{"next_check_at": nextCheckAt})
 
-	return err
+	return claimed > 0, err
+}
+
+// dueChecksBudget leaves room under the HTTP route timeout for the checks already
+// in flight, which may take up to a full requestTimeout each.
+const dueChecksBudget = 150 * time.Second
+
+func budgetExhausted(started time.Time, budget time.Duration) bool {
+	return time.Since(started) >= budget
 }

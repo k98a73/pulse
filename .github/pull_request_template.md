@@ -38,8 +38,25 @@
 - [ ] `maintain-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `maintain-formal-verification-skill`を実行(更新不要の場合もチェック)
 - [ ] `security-audit`を実行
+- [ ] `code-proof`の breeze を実行(対象の関数・意味論・結果を記載する)
 
 <!-- 該当するチェックを実行し、未実施の項目があれば理由を記載する。 -->
+
+<!--
+code-proof の breeze を実行する際の注意点(テストの動作確認はクラウド環境で行う):
+- 対象は、仕様を言葉にできる少数の関数を変更した場合。モニターの一時停止・再開は `verify-monitor-pause` を使う。
+- 先に `bash .claude/code-proof/setup.sh` を実行する。初回は Lean のダウンロードが大きいため、
+  コマンドのタイムアウト(既定 2 分)を延ばすか、バックグラウンドで実行する。
+- `lake` や breeze のスクリプトを使うシェルごとに `source .claude/code-proof/env.sh` を実行する。
+- 意味論を指定して依頼する(逐次コードは `wp`、状態を共有する並行コードは `sc`)。指定がないと確認のために止まる。
+- `setup.sh` の成功(`PREFLIGHT OK`)は環境の確認にすぎない。対象の関数を検証して初めてチェックする。
+- 結果は手書きの Lean モデルについてのもので、Go や TypeScript のコードそのものの証明ではない。
+  近似(LEDGER の under / divergent)と未証明の項目も記載する。
+- 結果の出力先 `.code-proof/` は Git の対象外で、クラウドのセッションが終わると失われる。
+  要点はこの欄に書き、残すレポートは `docs/` などへコピーしてコミットする。
+- 使えるのは breeze レーンのみ。`SKILL.md` にある flight と cert は実行しない。
+-->
+
 
 ## 関連リンク
 

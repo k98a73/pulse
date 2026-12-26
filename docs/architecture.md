@@ -1,0 +1,96 @@
+# アーキテクチャ
+
+Pulse の内部の構成と、チェックが実行されるまでの流れを説明します。全体像の図は [README](../README.md#システム構成図) にあります。
+
+## 全体の構成
+
+- **Web サーバー**: Go で書いた 1 つのバイナリ。Laravel for Go のルーティング、認証、セッションを使う
+- **画面**: Inertia v3 と React 19 (TypeScript、Tailwind CSS 4)。サーバーが画面の名前と props を返し、React が描画する
+- **データベース**: 開発は SQLite、本番は PostgreSQL
+- **定期処理**: 本番では Cloud Scheduler が HTTP で `/cron/*` を呼ぶ。ローカルでは `schedule:work` が、チェック (10 秒ごと) と日次集計 (毎日 00:05 UTC) を呼ぶ
+
+## ルート
+
+`routes/` に定義しています。`go run . route:list` で一覧を確認できます。
+
+| 種類 | ルート | 役割 |
+| --- | --- | --- |
+| 公開 | `GET /`、`/login` | ウェルカムページ、ログイン |
+| 要ログイン | `/dashboard`、`/teams/{team}` | ダッシュボード、チームの表示 |
+| 要ログイン | `/monitors` (CRUD)、`/monitors/{monitor}/pause` | モニターの作成・編集・削除、一時停止と再開 |
+| Cron (Bearer) | `POST /cron/check-runs` | 期限が来たモニターを実行する |
+| Cron (Bearer) | `POST /cron/uptime-rollups` | 日次集計と古いチェックの削除をする |
+| 運用 | `/up` | ヘルスチェック |
+
+`/cron/*` はセッションも CSRF も使わず、`CRON_TOKEN` の Bearer トークンだけで守っています (`middleware/cron.go`)。トークンが空のときは、すべて `401` を返します。
+
+## モニターの種類と制限
+
+`handlers/monitors/monitors.go` と `models/monitor.go` で定めています。
+
+| 項目 | 内容 |
+| --- | --- |
+| 種類 | `http` と `tcp`。HTTP では期待するステータスコードと、本文に含むキーワードを指定できる |
+| 対象 | 公開アドレスだけ受け付ける。`localhost`、プライベート IP、ユーザー情報付きの URL は拒否する |
+| 間隔 | 30 秒から 86,400 秒 |
+| タイムアウト | 1 秒から、間隔と 60 秒のうち小さいほど |
+| 上限 | チームあたり 50 件 |
+
+## チェックの流れ
+
+`checks/checks.go` の `RunDueChecks` が、次の順に処理します。
+
+1. 一時停止中でなく、`next_check_at` が現在時刻 (1 秒の余裕付き) 以前のモニターを、期限の早い順に取り出す
+2. 最大 10 件を並列に処理する。開始から 150 秒を過ぎたら、新しいモニターは開始せず、次回の実行に回す
+3. 1 件ごとに、`next_check_at` を条件付きで更新して「claim」する。更新できなかったモニターは、別の実行がすでに処理しているので飛ばす
+4. HTTP なら公開アドレスにだけ接続し、ステータスコードとキーワードを確認する。応答本文は 1 MiB までしか読まない。TCP なら指定のホストとポートに接続する
+5. 結果を `checks` テーブルに 1 行保存する
+
+`claim` によって、2 つの `/cron/check-runs` が同時に呼ばれても、同じ期限のチェックは 1 回だけ保存されます。
+
+`claim` は実際の確認 (プローブ) の前に行うため、結果の保存 (`INSERT`) に失敗すると、その期限のチェック結果は残りません。次の期限は予定どおり進みます。二重保存を防ぐことを優先し、DB エラー時に 1 回分を失う方を選んでいます。
+
+## 日次集計と保持期間
+
+`checks/uptime.go` の `RollUpAndPrune` が、日次の処理をします。
+
+- 最後に集計した日 (その日も含めて再集計する) から、昨日までの各日について、モニターごとの成功数と総数を数える
+- 結果は `uptime_daily` に `upsert` で書く。値は加算せず、再計算した値で上書きするので、同じ日を何度集計しても件数は増えない
+- 集計が終わったあとで、90 日より古い `checks` を削除する。集計されていない日のチェックは削除しない
+
+ローカルでは `schedule:work` が毎日 00:05 UTC に呼び、本番では Cloud Scheduler が `/cron/uptime-rollups` から呼びます。
+
+## 公開アドレスの制限
+
+チェック先に内部ネットワークへ接続させないために、2 段階で確かめています。
+
+1. **入力時**: `rules/public_url.go` が、ホスト名と IP アドレスが公開アドレスかを確かめる
+2. **接続時**: `checks/transport.go` の `dialPublic` が、名前解決の結果を見て、公開アドレスにだけ接続する
+
+入力時だけの判定では、名前解決で内部 IP を指す場合を防げません。そのため接続時にも確かめています。
+
+## データモデル
+
+`database/migrations/` の 9 本のマイグレーションで作ります。アプリのモデルは次の 4 つです。
+
+| テーブル | 主な列 | 役割 |
+| --- | --- | --- |
+| `teams` | `name`、`slug` | テナント。ユーザーは 1 つのチームに属する |
+| `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
+| `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
+| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error` | チェックの 1 回の結果。`checked_at` に索引がある |
+| `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
+
+フレームワークの `cache`、`jobs` テーブルも使っています。
+
+## 実装していないもの
+
+次の機能は、コードにまだありません。
+
+- 公開ステータスページ (`/status/<team>`)。ルートがなく、`/status/...` は `404` を返す
+- 障害 (incident) の記録と、Slack やメールへの通知
+- Reverb による画面のリアルタイム更新。設定とルートだけがあり、通知を送る処理はない
+- 日次集計の画面表示。`uptime_daily` にはデータが入るが、読み出す画面はない
+- SSL 証明書の期限チェック
+
+計画は [プロダクト概要](agents/product.md) に書いています。

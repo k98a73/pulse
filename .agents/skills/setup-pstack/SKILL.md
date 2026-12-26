@@ -52,6 +52,7 @@ Write `~/.cursor/rules/pstack-models.mdc` with `alwaysApply: true`, the `# defau
 description: pstack per-role model choices (overrides skill defaults)
 alwaysApply: true
 ---
+pstack のスキル実行時のみ適用
 # pstack model configuration. One line per role. Delete a line to fall back to the skill default.
 # `inherit-parent` or `auto` as a value: the role runs on the parent chat model (omit Task `model` and spawn `generalPurpose`). Alias entries in a panel list still count toward its fan-out.
 # defaults: 3

@@ -11,6 +11,18 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-go` — Upgrading `go.laravel.com` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.
 - `pr-report` — Generating a standalone HTML report explaining a PR's changes and assessing merge risk.
+- `code-proof` — Proving or refuting a spec for a few functions with Lean 4 (breeze lane only). See the section below before running it.
+
+## code-proof (from facebookresearch/code-proof)
+
+Use it to check whether a few functions, sequential or concurrent, meet a spec, or to search for a counterexample. The result is about a hand-written Lean model of the code, not the code itself. For the monitor pause/resume lifecycle, use `verify-monitor-pause` instead.
+
+- Only the breeze lane is vendored. Ignore the flight and cert instructions in its `SKILL.md`.
+- If `lake` is missing, run `bash .claude/code-proof/setup.sh` first. The first run downloads about 600 MB, so raise the command timeout or run it in the background.
+- Run `source .claude/code-proof/env.sh` in every shell that calls `lake` or the breeze scripts.
+- Runs are written to `.code-proof/`, which is git-ignored. In a cloud session, copy any report worth keeping to a tracked path and commit it, or it is lost with the session.
+
+Origin, license notes, and update steps are in `.claude/code-proof/SOURCE.md`.
 
 ## pstack (cursor/plugins 由来)
 
