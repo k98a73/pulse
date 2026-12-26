@@ -60,6 +60,8 @@ Load the relevant skill under `.agents/skills/` for the area you are working in 
 
 pstack skills (`/poteto-mode`, `/architect`, `/interrogate`, and the rest) are written with Cursor names. Before you follow one in a session, read the adapter for your agent once: Claude Code uses `.agents/docs/harness/claude-code.md`, Antigravity uses `.agents/docs/harness/antigravity.md`. Model roles come from the user's own pstack rule, not from this file.
 
+To prove or refute a spec for a few functions with Lean 4, use the `code-proof` skill (breeze lane only). If Lean is missing, run `bash .claude/code-proof/setup.sh` first; see `docs/agents/skills.md`.
+
 ## Agent skills
 
 ### Issue tracker
