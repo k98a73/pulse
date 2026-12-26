@@ -163,8 +163,8 @@ func TestRollUpAndPruneDeletesOnlyChecksBeforeTheUTCDayNinetyDaysAgo(t *testing.
 	if got := checkCount(t, client); got != 2 {
 		t.Errorf("expected 2 checks left, got %d", got)
 	}
-	oldest, err := db.Table("checks").Min[*time.Time](client.Context(), "checked_at")
-	if err != nil {
+	var oldest *time.Time
+	if err := db.Table("checks").SelectRaw("min(checked_at)").FirstInto(client.Context(), &oldest); err != nil {
 		t.Fatal(err)
 	}
 	if oldest == nil || !oldest.Equal(cutoff) {
@@ -187,6 +187,25 @@ func TestRollUpAndPruneWithNoOldChecksDeletesNothing(t *testing.T) {
 	// Then: the recent check remains.
 	if got := checkCount(t, client); got != 1 {
 		t.Errorf("expected 1 check left, got %d", got)
+	}
+}
+
+func TestRollUpAndPruneWithNoChecksAtAllWritesNothing(t *testing.T) {
+	// Given: no checks and no tallies.
+	client := tests.New(t).FreezeSecond()
+
+	// When: the nightly task runs.
+	if err := checks.RollUpAndPrune(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: no tally is written.
+	tallied, err := db.Table("uptime_daily").Count(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tallied != 0 {
+		t.Errorf("expected no tallied days, got %d", tallied)
 	}
 }
 

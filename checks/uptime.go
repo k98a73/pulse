@@ -37,17 +37,21 @@ func RollUpAndPrune(ctx context.Context) error {
 // firstDayToTally starts at the latest tallied day, which is re-tallied for safety. Days before it
 // were tallied in order, so nothing earlier is missing.
 func firstDayToTally(ctx context.Context) (time.Time, bool, error) {
-	latest, err := db.Table("uptime_daily").Max[*time.Time](ctx, "date")
-	if err != nil {
+	// FirstInto rather than Max[*time.Time]: the CodeQL Go extractor panics on generic method calls.
+	var latest *time.Time
+	if err := db.Table("uptime_daily").SelectRaw("max(date)").FirstInto(ctx, &latest); err != nil {
 		return time.Time{}, false, err
 	}
 	if latest != nil {
 		return utcMidnight(*latest), true, nil
 	}
 
-	oldest, err := db.Table("checks").Min[*time.Time](ctx, "checked_at")
-	if err != nil || oldest == nil {
+	var oldest *time.Time
+	if err := db.Table("checks").SelectRaw("min(checked_at)").FirstInto(ctx, &oldest); err != nil {
 		return time.Time{}, false, err
+	}
+	if oldest == nil {
+		return time.Time{}, false, nil
 	}
 
 	return utcMidnight(*oldest), true, nil
