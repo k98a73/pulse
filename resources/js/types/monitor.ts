@@ -1,3 +1,5 @@
+import type { Incident } from '@/types/incident';
+
 export interface Monitor {
     id: number;
     team_id: number;
@@ -12,4 +14,5 @@ export interface Monitor {
     next_check_at: string | null;
     created_at: string;
     updated_at: string;
+    open_incident?: Incident | null;
 }

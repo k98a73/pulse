@@ -13,6 +13,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/checks"
 	"app/models"
 	"app/rules"
 )
@@ -56,6 +57,26 @@ func (f *MonitorForm) Rules() validation.Rules {
 	)
 }
 
+// monitorView flattens into the monitor's JSON and adds the incident open on it, if any.
+type monitorView struct {
+	models.Monitor
+	OpenIncident *models.Incident `json:"open_incident"`
+}
+
+func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView, error) {
+	open, err := checks.OpenIncidents(ctx, []int64{monitor.ID})
+	if err != nil {
+		return monitorView{}, err
+	}
+
+	view := monitorView{Monitor: monitor}
+	if incident, ok := open[monitor.ID]; ok {
+		view.OpenIncident = &incident
+	}
+
+	return view, nil
+}
+
 func Index(r *web.Request) *web.Response {
 	monitors, err := model.Query[models.Monitor]().
 		WhereEq("team_id", models.CurrentUser(r).TeamID).
@@ -65,7 +86,24 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("Monitors/Index", inertia.Props{"monitors": monitors})
+	ids := make([]int64, len(monitors))
+	for i, monitor := range monitors {
+		ids[i] = monitor.ID
+	}
+	open, err := checks.OpenIncidents(r, ids)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	views := make([]monitorView, len(monitors))
+	for i, monitor := range monitors {
+		views[i] = monitorView{Monitor: monitor}
+		if incident, ok := open[monitor.ID]; ok {
+			views[i].OpenIncident = &incident
+		}
+	}
+
+	return inertia.Render("Monitors/Index", inertia.Props{"monitors": views})
 }
 
 func Create(r *web.Request) *web.Response {
@@ -126,6 +164,11 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	view, err := withOpenIncident(r, monitor)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	checks, err := model.Query[models.Check]().
 		WhereEq("monitor_id", monitor.ID).
 		Latest("checked_at").
@@ -136,7 +179,7 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor, "checks": checks})
+	return inertia.Render("Monitors/Show", inertia.Props{"monitor": view, "checks": checks})
 }
 
 func Edit(r *web.Request) *web.Response {

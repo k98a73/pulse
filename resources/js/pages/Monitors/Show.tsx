@@ -64,8 +64,14 @@ export default function Show({ monitor, checks }: Props) {
                         <Separator className="my-3" />
                         <div className="flex justify-between text-sm">
                             <span className="text-muted-foreground">Status</span>
-                            <span>{monitor.is_paused ? 'Paused' : 'Active'}</span>
+                            <span>{monitor.is_paused ? 'Paused' : monitor.open_incident ? 'Down' : 'Up'}</span>
                         </div>
+                        {monitor.open_incident && (
+                            <div className="mt-3 flex justify-between text-sm">
+                                <span className="text-muted-foreground">Incident started</span>
+                                <span>{new Date(monitor.open_incident.started_at).toLocaleString()}</span>
+                            </div>
+                        )}
                     </CardContent>
                 </Card>
 

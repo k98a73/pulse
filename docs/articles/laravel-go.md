@@ -476,3 +476,35 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 規模の見積もり: `checks` の記録は 2026-12-22 のチェックエンジン導入（#8）から始まる。モニターは 1 チームあたり最大 50 件（`models.MaxMonitorsPerTeam`）、最短 60 秒間隔なので、1 件のモニターは 1 日 1,440 行を書く。導入から数日なら、全チームの合計でも数十万行を超えにくい。この規模の通常の索引作成は秒単位で終わる。
 - 判断の理由: `Online()` は `NoTransaction` と組み合わせる必要があるが、この migrator では `create index concurrently` が開いたままのトランザクションを待ち続けて止まった（上の記録）。止まるリスクの方が、数秒の書き込み待ちより大きい。
 - 再検討の条件: `checks` が数千万行を超えたら、別の手順（空の索引を並行で作る・深夜に流す）を検討する。
+
+## `db.Table(...).Update` は件数とエラーの 2 つを返す（K98-64）
+
+- 症状: テストの準備で `if err := db.Table("monitors")....Update(ctx, values)` と書くと、`assignment mismatch` でビルドが通らなかった。
+- 原因: `db.Table` の `Update` は `(int64, error)` を返す。`model.Update` は `error` だけを返すので、同じ感覚で書いた。
+- 対処: `if _, err := ...` と受け取った。API の戻り値は、`model.Update` と `db.Table().Update` で違う点に注意する。
+
+## `eventtest` は、モデルの作成イベントも記録する（K98-64）
+
+- 症状: 「イベントが 1 つも発火しない」ことを確かめるつもりで `AssertNothingDispatched()` を使ったら、チェック結果の `model.Created[models.Check]` が記録されていて失敗した。
+- 原因: `eventtest.New` は、ディスパッチされたイベントすべてを記録する。モデルの保存で出る `model.Created` も含まれる（ドキュメントにも書かれている）。
+- 対処: 見たいイベント型だけを `AssertNotDispatched[events.MonitorDown]()` のように指定した。
+
+## イベントは `db.Transaction` の中で発火すると、コミットまで届かない（K98-64）
+
+- 判断: チェック結果の保存と障害の判定を 1 つのトランザクションに入れた。`event.Dispatch` に、トランザクションの `ctx` を渡す。
+- 根拠（docs/events.md）: トランザクションの中での `Dispatch` は、リスナーをコミット後まで保留する。ロールバックされたら保留したイベントは捨てられる。
+- 効果: 障害が作られなかった（ロールバックされた）のに「MonitorDown が届いた」ことにはならない。通知を実装するときも、この前提で作れる。
+
+## テストの DB と、`go test` で SQLite を使う指定（K98-64）
+
+- 症状: `go test ./tests/feature` が `RefreshDatabase needs a database: set DATABASE_URL` で、全テストが失敗した。
+- 原因: `.env` の `DATABASE_URL` は未設定か PostgreSQL を指す。テストは `RefreshDatabase` で DB が必要。
+- 対処: `DATABASE_URL=sqlite:storage/database.sqlite go test ./...` と指定した。[docs/setup.md](../setup.md) の手順と同じ。
+- メモ: `LockForUpdate()` は SQLite では実際にはロックせず、そのまま通った。PostgreSQL での並行性は、本番で確かめる必要がある。
+
+## 検証用に起動した `serve` は、作業ディレクトリの `public/build` を読む（K98-64）
+
+- 症状: 一時ディレクトリから `pulse serve` を起動したら、ログイン画面が空になり、ブラウザで input が見つからなかった。HTML には Vite の `<script>` が出ていなかった。
+- 原因: Vite のマニフェストは、起動時のカレントディレクトリの `public/build/manifest.json` を読む。見つからないと、タグを何も出力しない。
+- 対処: `serve` をリポジトリのルートから起動し、データベースや `APP_KEY` は環境変数で別のものを指定した。
+- 補足: `APP_KEY` が空だと、`/login` が `500` を返す（`crypt: no application encryption key`）。

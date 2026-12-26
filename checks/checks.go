@@ -78,7 +78,13 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
 
-	return model.Create(ctx, &check)
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &check); err != nil {
+			return err
+		}
+
+		return trackIncident(ctx, monitor.ID, check)
+	})
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {

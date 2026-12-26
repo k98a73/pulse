@@ -1,0 +1,187 @@
+package feature_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"go.laravel.com/db"
+	"go.laravel.com/eventtest"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+
+	"app/database/factories"
+	"app/events"
+	"app/models"
+	"app/tests"
+)
+
+func sweep(t *testing.T, client *laraveltest.Client, monitor models.Monitor, target string) {
+	t.Helper()
+
+	if _, err := db.Table("monitors").WhereEq("id", monitor.ID).Update(client.Context(), db.Values{
+		"target":        target,
+		"next_check_at": client.Now().Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runDueChecks(t, client)
+}
+
+func incidentsOf(t *testing.T, client *laraveltest.Client, monitor models.Monitor) []models.Incident {
+	t.Helper()
+
+	found, err := model.Query[models.Incident]().
+		WhereEq("monitor_id", monitor.ID).
+		OrderBy("id").
+		Get(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return found
+}
+
+func TestASingleFailureOpensNoIncident(t *testing.T) {
+	// Given: a monitor whose endpoint fails.
+	client := tests.New(t).FreezeSecond()
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: one check runs.
+	runDueChecks(t, client)
+
+	// Then: no incident opens and no MonitorDown fires.
+	if found := incidentsOf(t, client, monitor); len(found) != 0 {
+		t.Fatalf("got %d incidents, want 0", len(found))
+	}
+	dispatched.AssertNotDispatched[events.MonitorDown]()
+}
+
+func TestTwoConsecutiveFailuresOpenAnIncidentAndDispatchMonitorDown(t *testing.T) {
+	// Given: a monitor whose endpoint fails.
+	client := tests.New(t).FreezeSecond()
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: two checks in a row fail.
+	runDueChecks(t, client)
+	sweep(t, client, monitor, down.URL)
+
+	// Then: one open incident starts at the first failure and MonitorDown fires once.
+	found := incidentsOf(t, client, monitor)
+	if len(found) != 1 {
+		t.Fatalf("got %d incidents, want 1", len(found))
+	}
+	if found[0].ResolvedAt != nil {
+		t.Fatal("new incident should be open")
+	}
+	dispatched.AssertDispatchedTimes[events.MonitorDown](1)
+	dispatched.AssertDispatched(func(e events.MonitorDown) bool {
+		return e.MonitorID == monitor.ID && e.IncidentID == found[0].ID
+	})
+}
+
+func TestAFailureBetweenSuccessesOpensNoIncident(t *testing.T) {
+	// Given: a monitor that flaps: ok, fail, ok.
+	client := tests.New(t).FreezeSecond()
+	up := serve(t, http.StatusOK, "ok")
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, up.URL)
+	dispatched := eventtest.New(client)
+
+	// When: the single failure is followed by a success.
+	runDueChecks(t, client)
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, up.URL)
+
+	// Then: no incident is ever opened.
+	if found := incidentsOf(t, client, monitor); len(found) != 0 {
+		t.Fatalf("got %d incidents, want 0", len(found))
+	}
+	dispatched.AssertNotDispatched[events.MonitorDown]()
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
+
+func TestMoreFailuresKeepTheSameIncidentOpen(t *testing.T) {
+	// Given: a monitor that has already gone down.
+	client := tests.New(t).FreezeSecond()
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	runDueChecks(t, client)
+	sweep(t, client, monitor, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: the monitor keeps failing.
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+
+	// Then: still one incident, and MonitorDown does not fire again.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 {
+		t.Fatalf("got %d incidents, want 1", len(found))
+	}
+	dispatched.AssertNotDispatched[events.MonitorDown]()
+}
+
+func TestASuccessResolvesTheOpenIncidentAndDispatchesMonitorRecovered(t *testing.T) {
+	// Given: a monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	up := serve(t, http.StatusOK, "ok")
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	runDueChecks(t, client)
+	sweep(t, client, monitor, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: a check succeeds.
+	sweep(t, client, monitor, up.URL)
+
+	// Then: the incident is resolved and MonitorRecovered fires for it.
+	found := incidentsOf(t, client, monitor)
+	if len(found) != 1 || found[0].ResolvedAt == nil {
+		t.Fatalf("incident not resolved: %+v", found)
+	}
+	dispatched.AssertDispatchedTimes[events.MonitorRecovered](1)
+	dispatched.AssertDispatched(func(e events.MonitorRecovered) bool {
+		return e.MonitorID == monitor.ID && e.IncidentID == found[0].ID
+	})
+}
+
+func TestAFailureAfterRecoveryNeedsTwoFailuresForANewIncident(t *testing.T) {
+	// Given: a monitor whose incident has resolved.
+	client := tests.New(t).FreezeSecond()
+	up := serve(t, http.StatusOK, "ok")
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := dueMonitor(client, down.URL)
+	runDueChecks(t, client)
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, up.URL)
+
+	// When: a single failure follows the recovery.
+	sweep(t, client, monitor, down.URL)
+
+	// Then: it does not open a second incident yet.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 {
+		t.Fatalf("got %d incidents, want 1", len(found))
+	}
+}
+
+func TestMonitorPagesReportTheOpenIncident(t *testing.T) {
+	// Given: a monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+	incident := incidentsOf(t, client, monitor)[0]
+
+	// When: the user opens the monitor's page.
+	// Then: the page reports the open incident.
+	client.ActingAs(&user).Get(client.Route("monitors.show", "monitor", &monitor)).
+		AssertOK().
+		AssertInertia("Monitors/Show").
+		AssertProp("monitor.open_incident.id", incident.ID)
+}

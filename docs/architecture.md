@@ -48,6 +48,19 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 `claim` によって、2 つの `/cron/check-runs` が同時に呼ばれても、同じ期限のチェックは 1 回だけ保存されます。
 
+## 障害 (incident) の検知
+
+`checks/incidents.go` の `trackIncident` が、チェック結果の保存と同じトランザクションで判定します。
+
+- 連続 2 回失敗したら、`incidents` に障害を 1 件作り、`MonitorDown` イベントを発火する。障害の開始時刻は、連続の最初の失敗の時刻
+- 単発の失敗では障害を作らない。成功と失敗が交互に来る場合 (flap) も作らない
+- 障害が開いている間の失敗は、新しい障害を作らず、イベントも発火しない
+- 障害が開いている間に成功したら、障害の `resolved_at` を埋め、`MonitorRecovered` イベントを発火する
+
+判定の前にモニターの行を `FOR UPDATE` でロックするので、同じモニターの判定が並行して走ることはありません。イベントはトランザクションのコミット後に届きます。通知の送信はまだ実装していないので、イベントを受け取るリスナーはありません。
+
+一覧と詳細の画面は、`resolved_at` が空の障害があるモニターを「Down」と表示します。
+
 `claim` は実際の確認 (プローブ) の前に行うため、結果の保存 (`INSERT`) に失敗すると、その期限のチェック結果は残りません。次の期限は予定どおり進みます。二重保存を防ぐことを優先し、DB エラー時に 1 回分を失う方を選んでいます。
 
 ## 日次集計と保持期間
@@ -71,7 +84,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 ## データモデル
 
-`database/migrations/` の 9 本のマイグレーションで作ります。アプリのモデルは次の 4 つです。
+`database/migrations/` の 10 本のマイグレーションで作ります。アプリのモデルは次の 5 つです。
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
@@ -80,6 +93,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
 | `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
+| `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
 
 フレームワークの `cache`、`jobs` テーブルも使っています。
 
@@ -88,7 +102,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 次の機能は、コードにまだありません。
 
 - 公開ステータスページ (`/status/<team>`)。ルートがなく、`/status/...` は `404` を返す
-- 障害 (incident) の記録と、Slack やメールへの通知
+- Slack やメールへの障害の通知 (`MonitorDown` / `MonitorRecovered` を受け取るリスナーはまだない)
 - Reverb による画面のリアルタイム更新。設定とルートだけがあり、通知を送る処理はない
 - 日次集計の画面表示。`uptime_daily` にはデータが入るが、読み出す画面はない
 - SSL 証明書の期限チェック

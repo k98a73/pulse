@@ -51,6 +51,9 @@ export default function Index({ monitors }: Props) {
                                                     {monitor.name}
                                                 </Link>
                                                 {monitor.is_paused && <Badge variant="secondary">Paused</Badge>}
+                                                {!monitor.is_paused && monitor.open_incident && (
+                                                    <Badge variant="destructive">Down</Badge>
+                                                )}
                                             </div>
                                             <p className="mt-0.5 text-sm break-all text-muted-foreground">
                                                 {monitor.target} · every {monitor.interval_seconds}s
