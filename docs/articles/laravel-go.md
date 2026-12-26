@@ -468,3 +468,11 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因（推定）: 失敗したのは、ジェネリックなメソッドを呼ぶ箇所を含むファイルの抽出。github/codeql#23457 が同じ panic を報告しており、CodeQL 2.28.0 で修正されたとされる。ただし `main` にも `r.Validate[T]()` のようなジェネリックメソッドの呼び出しがあり、それは通っていた。このため、ジェネリックメソッド全般が原因とは断定できない。
 - 対処: `Max[*time.Time]` / `Min[*time.Time]` を `SelectRaw("max(date)")` / `SelectRaw("min(checked_at)")` と `FirstInto(ctx, &value)` に置き換えた。`FirstInto` は集計結果の 1 行を読み、値がなければ `nil` が入る。`Max` / `Min` が内部で使う `scanOne` と同じ経路なので、SQLite の文字列日時の読み方も変わらない。
 - 確認: 空テーブル、既存の集計行がある場合、チェックが 1 件もない場合を、テストで確かめた。CodeQL の成功は push 後の CI で確認が必要。
+
+## checked_at の索引を通常の CREATE INDEX のままにした理由（K98-69）
+
+- 判断: `checks.checked_at` の索引は `Online()` を付けず、通常の `create index` のままにした。PostgreSQL では索引の構築中、`checks` への書き込みが待つ。
+- 根拠（framework v0.4.0 のソース）: `db/schema_grammar.go` は、`Online()` がないとき `create index <name> on checks (checked_at)` を出す。`Online()` のときだけ `concurrently` を付ける。
+- 規模の見積もり: `checks` の記録は 2026-12-22 のチェックエンジン導入（#8）から始まる。モニターは 1 チームあたり最大 50 件（`models.MaxMonitorsPerTeam`）、最短 60 秒間隔なので、1 件のモニターは 1 日 1,440 行を書く。導入から数日なら、全チームの合計でも数十万行を超えにくい。この規模の通常の索引作成は秒単位で終わる。
+- 判断の理由: `Online()` は `NoTransaction` と組み合わせる必要があるが、この migrator では `create index concurrently` が開いたままのトランザクションを待ち続けて止まった（上の記録）。止まるリスクの方が、数秒の書き込み待ちより大きい。
+- 再検討の条件: `checks` が数千万行を超えたら、別の手順（空の索引を並行で作る・深夜に流す）を検討する。
