@@ -548,3 +548,13 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 根拠（framework v0.4.0 の `event.Dispatch`）: トランザクションの中の `Dispatch` は、リスナーをコミット後まで保留する。保留したリスナーが失敗すると、`db.Transaction` は `*db.AfterCommitError` を返すが、データはコミット済み。
 - 対処: `errors.As` で `*db.AfterCommitError` を見分け、コミット済みとして扱う。その場合も `MonitorChecked` は送る。ほかのエラーは、そのまま返す。
 - 気づき: トランザクションの戻り値が `nil` でなくても、コミットされたかどうかは `AfterCommitError` かどうかで決まる。
+
+## キューの `sync` は、ジョブを 1 回だけ実行し、失敗を Report しない（K98-66）
+
+- 症状: 放送の失敗を `slog.Warn` だけで記録していたため、本番で Sentry に届かなかった。Sentry の handler は ERROR だけを送る。
+- 原因（framework v0.4.0）: `sync` の `runOnce` は 1 回だけ実行し、`JobOptions` の `Tries` を使わない。`reportFailure` を呼ぶのは worker だけで、`sync` の失敗は `Dispatch` の戻り値として呼び出し元に返る。
+- 対処: 呼び出し元で `laravel.Report(ctx, err)` を呼ぶ。テストは `client.AssertReported(sentinel)` で確かめる。失敗する接続は `broadcast.From(ctx).Fake(conn)` で差し込み、`Publish` が返す sentinel を使う。
+- 気づき:
+  - 実 Reverb の接続失敗は `*net.OpError` で、`AssertReported` の `errors.Is` では照合できない。sentinel を返す fake が要る。
+  - framework の logger は、テストで `slog.SetDefault` を差し替えても捕まえられない。ログの中身を見るテストは書かず、Report の有無で確かめる。
+  - worker で動かすジョブの失敗は `ReportFailure` 経由で報告される。`sync` のときは、呼び出し元の責任になる。
