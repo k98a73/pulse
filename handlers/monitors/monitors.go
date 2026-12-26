@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"go.laravel.com/broadcast"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -123,7 +122,7 @@ func Index(r *web.Request) *web.Response {
 	return inertia.Render("Monitors/Index", inertia.Props{
 		"monitors": inertia.Lazy(func(ctx context.Context) ([]monitorView, error) {
 			return teamMonitorViews(ctx, teamID)
-		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
 	})
 }
 
@@ -190,7 +189,7 @@ func Show(r *web.Request) *web.Response {
 	return inertia.Render("Monitors/Show", inertia.Props{
 		"monitor": inertia.Lazy(func(ctx context.Context) (monitorView, error) {
 			return withOpenIncident(ctx, monitor)
-		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
 		"checks": inertia.Lazy(func(ctx context.Context) ([]models.Check, error) {
 			return model.Query[models.Check]().
 				WhereEq("monitor_id", monitor.ID).
@@ -198,7 +197,7 @@ func Show(r *web.Request) *web.Response {
 				OrderByDesc("id").
 				Limit(10).
 				Get(ctx)
-		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+		}).LiveOn(events.TeamChannel(teamID), events.MonitorChecked{}),
 	})
 }
 
@@ -271,10 +270,6 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("monitors.index")
-}
-
-func teamChannel(teamID int64) broadcast.Channel {
-	return broadcast.Private(fmt.Sprintf("teams.%d", teamID))
 }
 
 func TeamMonitor(r *web.Request) (models.Monitor, error) {

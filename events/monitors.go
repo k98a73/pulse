@@ -16,7 +16,12 @@ type MonitorChecked struct {
 }
 
 func (e MonitorChecked) BroadcastOn() []broadcast.Channel {
-	return []broadcast.Channel{broadcast.Private(fmt.Sprintf("teams.%d", e.TeamID))}
+	return []broadcast.Channel{TeamChannel(e.TeamID)}
+}
+
+// TeamChannel is the private channel a team's dashboards subscribe to. routes/channels.go authorizes it.
+func TeamChannel(teamID int64) broadcast.Channel {
+	return broadcast.Private(fmt.Sprintf("teams.%d", teamID))
 }
 
 // MonitorDown is dispatched when a monitor's incident opens.
