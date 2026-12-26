@@ -206,6 +206,8 @@ func TestAFailingIncidentListenerKeepsTheCheckAndStillBroadcasts(t *testing.T) {
 	broadcasts.AssertBroadcasted(func(event events.MonitorChecked, _ broadcasttest.Broadcast) bool {
 		return event.MonitorID == monitor.ID && !event.Ok
 	})
+	// The listener's failure goes to the application's error reporter, not only to the log.
+	client.AssertReported(failure)
 }
 
 func TestMonitorPagesReportTheOpenIncident(t *testing.T) {
