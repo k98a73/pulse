@@ -267,3 +267,18 @@ func TestPausingKeepsTheIncidentOpen(t *testing.T) {
 		t.Fatalf("incident should stay open: %+v", found)
 	}
 }
+
+func TestMonitorListReportsTheLatestCheckBesideTheIncidentState(t *testing.T) {
+	// Given: a monitor whose last check succeeded.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	up := serve(t, http.StatusOK, "ok")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, monitor, up.URL)
+
+	// When: the user opens the monitor list.
+	// Then: the list has what it needs to show the monitor as up.
+	client.ActingAs(&user).Get(client.Route("monitors.index")).
+		AssertOK().
+		AssertProp("monitors.0.latest_check.ok", true)
+}

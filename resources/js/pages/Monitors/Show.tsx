@@ -4,19 +4,13 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { monitorStatus } from '@/lib/monitor-status';
 import type { Check } from '@/types/check';
 import type { Monitor } from '@/types/monitor';
 
 interface Props {
     monitor: Monitor;
     checks: Check[];
-}
-
-function statusLabel(monitor: Monitor, checks: Check[]): string {
-    if (monitor.is_paused) return 'Paused';
-    if (monitor.open_incident) return 'Down';
-    if (checks.length === 0) return 'Not checked yet';
-    return checks[0].ok ? 'Up' : 'Failing';
 }
 
 export default function Show({ monitor, checks }: Props) {
@@ -71,7 +65,7 @@ export default function Show({ monitor, checks }: Props) {
                         <Separator className="my-3" />
                         <div className="flex justify-between text-sm">
                             <span className="text-muted-foreground">Status</span>
-                            <span>{statusLabel(monitor, checks)}</span>
+                            <span>{monitorStatus(monitor, checks[0])}</span>
                         </div>
                         {monitor.open_incident && (
                             <div className="mt-3 flex justify-between text-sm">

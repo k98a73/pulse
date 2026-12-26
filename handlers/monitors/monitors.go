@@ -80,6 +80,7 @@ func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView,
 func Index(r *web.Request) *web.Response {
 	monitors, err := model.Query[models.Monitor]().
 		WhereEq("team_id", models.CurrentUser(r).TeamID).
+		With("latest_check").
 		Latest("id").
 		Get(r)
 	if err != nil {

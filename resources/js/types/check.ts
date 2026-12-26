@@ -6,6 +6,7 @@ export interface Check {
     status_code: number | null;
     latency_ms: number;
     error: string | null;
+    target: string | null;
     created_at: string;
     updated_at: string;
 }

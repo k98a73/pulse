@@ -1,3 +1,4 @@
+import type { Check } from '@/types/check';
 import type { Incident } from '@/types/incident';
 
 export interface Monitor {
@@ -15,4 +16,5 @@ export interface Monitor {
     created_at: string;
     updated_at: string;
     open_incident?: Incident | null;
+    latest_check?: Check;
 }

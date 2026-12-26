@@ -508,3 +508,7 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因: Vite のマニフェストは、起動時のカレントディレクトリの `public/build/manifest.json` を読む。見つからないと、タグを何も出力しない。
 - 対処: `serve` をリポジトリのルートから起動し、データベースや `APP_KEY` は環境変数で別のものを指定した。
 - 補足: `APP_KEY` が空だと、`/login` が `500` を返す（`crypt: no application encryption key`）。
+
+## 一覧の「最後のチェック」は `has_one` の `of_many` で読める（K98-64）
+
+- 良い点: `LatestCheck *Check` に `model:"has_one,of_many=max:checked_at"` を付け、`With("latest_check")` で読むと、モニターごとのクエリー（N+1）を書かずに済んだ。
