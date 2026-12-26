@@ -135,8 +135,8 @@ jobs:
               with:
                   go-version-file: go.mod
 
-            - name: Test uptime roll-up, check engine, and cron routes
-              run: go test ./tests/feature -run 'RollUp|RunDueChecks|Cron' -count=1
+            - name: Test uptime roll-up, check engine, incidents, and cron routes
+              run: go test ./tests/feature -run 'RollUp|RunDueChecks|Cron|Incident|Streak' -count=1
               env:
                   DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
 

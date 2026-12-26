@@ -512,3 +512,9 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 ## 一覧の「最後のチェック」は `has_one` の `of_many` で読める（K98-64）
 
 - 良い点: `LatestCheck *Check` に `model:"has_one,of_many=max:checked_at"` を付け、`With("latest_check")` で読むと、モニターごとのクエリー（N+1）を書かずに済んだ。
+
+## `RefreshDatabase` の下では、行ロックの並行テストを書けない（K98-64）
+
+- 症状: 同じモニターを 2 つの接続から同時に確認するテストを書こうとしたが、書けなかった。
+- 原因: `RefreshDatabase` は、テスト全体を 1 つのトランザクションで包み、`db.Transaction` はその中のセーブポイントになる（`laraveltest/database.go` の説明）。別の接続は、コミットしていない行を見られない。
+- 対処: 今回はテストを足していない。`FOR UPDATE` による直列化は、コードを読んで確かめただけになっている。
