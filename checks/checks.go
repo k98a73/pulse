@@ -30,6 +30,11 @@ func RunDueChecks(ctx context.Context) error {
 }
 
 func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dialer) error {
+	return RunDueChecksWithBudget(ctx, transport, dial, dueChecksBudget)
+}
+
+// RunDueChecksWithBudget stops starting monitors once budget has passed since the sweep began.
+func RunDueChecksWithBudget(ctx context.Context, transport http.RoundTripper, dial Dialer, budget time.Duration) error {
 	started := time.Now()
 	due, err := model.Query[models.Monitor]().
 		WhereEq("is_paused", false).
@@ -44,7 +49,7 @@ func RunDueChecksWith(ctx context.Context, transport http.RoundTripper, dial Dia
 	// Returning a monitor's error to task.Map would cancel every other team's checks.
 	failures, err := task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (error, error) {
 		// Monitors not started within the budget stay due for the next sweep.
-		if budgetExhausted(started) {
+		if budgetExhausted(started, budget) {
 			return nil, nil
 		}
 
@@ -163,6 +168,6 @@ func claimSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.T
 // in flight, which may take up to a full requestTimeout each.
 const dueChecksBudget = 150 * time.Second
 
-func budgetExhausted(started time.Time) bool {
-	return time.Since(started) >= dueChecksBudget
+func budgetExhausted(started time.Time, budget time.Duration) bool {
+	return time.Since(started) >= budget
 }
