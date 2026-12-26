@@ -2,6 +2,7 @@ package monitors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -58,15 +59,45 @@ func (f *MonitorForm) Rules() validation.Rules {
 	)
 }
 
+// MonitorRow is a monitor with the result of its latest check. LastCheckOK is nil until the monitor has been checked.
+type MonitorRow struct {
+	models.Monitor
+	LastCheckOK *bool `json:"last_check_ok"`
+}
+
 func Index(r *web.Request) *web.Response {
 	teamID := models.CurrentUser(r).TeamID
 
 	return inertia.Render("Monitors/Index", inertia.Props{
-		"monitors": inertia.Lazy(func(ctx context.Context) ([]models.Monitor, error) {
-			return model.Query[models.Monitor]().
+		"monitors": inertia.Lazy(func(ctx context.Context) ([]MonitorRow, error) {
+			monitors, err := model.Query[models.Monitor]().
 				WhereEq("team_id", teamID).
 				Latest("id").
 				Get(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			rows := make([]MonitorRow, 0, len(monitors))
+			for _, monitor := range monitors {
+				row := MonitorRow{Monitor: monitor}
+				latest, err := model.Query[models.Check]().
+					WhereEq("monitor_id", monitor.ID).
+					Latest("checked_at").
+					OrderByDesc("id").
+					First(ctx)
+				var notFound *db.NotFoundError
+				switch {
+				case errors.As(err, &notFound):
+				case err != nil:
+					return nil, err
+				default:
+					row.LastCheckOK = &latest.Ok
+				}
+				rows = append(rows, row)
+			}
+
+			return rows, nil
 		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
 	})
 }
