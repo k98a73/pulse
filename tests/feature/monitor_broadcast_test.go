@@ -10,12 +10,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"app/models"
 	"go.laravel.com/broadcast"
 	"go.laravel.com/broadcasttest"
-	"go.laravel.com/factory"
 	"go.laravel.com/laraveltest"
 
 	"app/database/factories"
@@ -144,30 +142,4 @@ func reverbConnection() laraveltest.Option {
 		"REVERB_APP_KEY":       "test-key",
 		"REVERB_APP_SECRET":    "test-secret",
 	})
-}
-
-func TestMonitorIndexShowsTheLatestCheckStatus(t *testing.T) {
-	// Given: a monitor whose latest check failed, and one that has never been checked.
-	client := tests.New(t)
-	user := client.Create(factories.User)
-	down := client.Create(factories.Monitor.For(*user.Team, "team"))
-	client.Create(factories.Check.For(down, "monitor").State(func(_ *factory.Faker, c *models.Check) {
-		c.Ok = true
-		c.CheckedAt = client.Now().Add(-time.Hour)
-	}))
-	client.Create(factories.Check.For(down, "monitor").State(func(_ *factory.Faker, c *models.Check) {
-		c.Ok = false
-		c.CheckedAt = client.Now()
-	}))
-	unchecked := client.Create(factories.Monitor.For(*user.Team, "team"))
-
-	// When: the team opens the monitor list.
-	// Then: the down monitor reports false and the unchecked one reports no status.
-	client.ActingAs(&user).GetRoute("monitors.index").
-		AssertOK().
-		AssertInertia("Monitors/Index").
-		AssertProp("monitors.0.id", unchecked.ID).
-		AssertProp("monitors.0.last_check_ok", nil).
-		AssertProp("monitors.1.id", down.ID).
-		AssertProp("monitors.1.last_check_ok", false)
 }

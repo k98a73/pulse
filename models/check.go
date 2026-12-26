@@ -10,6 +10,7 @@ type Check struct {
 	StatusCode *int64    `json:"status_code"`
 	LatencyMS  int64     `json:"latency_ms"`
 	Error      *string   `json:"error"`
+	Target     *string   `json:"target"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 

@@ -68,16 +68,16 @@ Files and functions the model mirrors:
 | Spec piece | Code | File |
 |---|---|---|
 | `Init` | `monitors.Store` (create: unpaused, scheduled) | `handlers/monitors/monitors.go` |
-| `Apply("update")` | `monitors.Update` + `model.Update` with `CASE` | `handlers/monitors/monitors.go` |
+| `Apply("update")` | `monitors.updateMonitor` (locked re-read + `model.Update` with `CASE`, one transaction) | `handlers/monitors/monitors.go` |
 | `Apply("pause")` | `pauses.Store` + model-query `Update` | `handlers/pauses/pauses.go` |
 | `Apply("resume")` | `pauses.Destroy` + model-query `Update` | `handlers/pauses/pauses.go` |
 | Begin/Commit split | `TeamMonitor` SELECT → targeted UPDATE | `handlers/monitors/monitors.go` |
 
 Not covered (out of scope): `monitors.Destroy`/`Index`/`Show`/`Edit`,
-the form columns of `monitors.Update` (the framework's `model.Update` writes
-only the columns that differ from the row the handler loaded, so a stale
-settings edit can skip a column; it never touches `is_paused`, so the two
-invariants are unaffected), multi-monitor interactions, real timestamps (`next_check_at` is modeled as
+the form columns of `monitors.Update` and the incident it closes when the
+target changes (neither touches `is_paused`; incident behavior is covered in
+`tests/feature/incidents_test.go`),
+multi-monitor interactions, real timestamps (`next_check_at` is modeled as
 set-or-NULL), more than two concurrent requests, and liveness ("a check
 eventually runs"). The check engine's conditional schedule update is also
 outside this web-request model; its pause and newer-schedule races are covered
@@ -91,7 +91,9 @@ file `handlers/monitors/monitors.go` changed (type and keyword columns, a
 per-team create limit); `models/monitor.go` changed only in constants for
 the other fields, and `handlers/pauses/pauses.go` did not change. Each
 `Apply` case was re-read against that code and still matches. The record is
-in `docs/verification/README.md`, section 1. If any covered file changes
+in `docs/verification/README.md`, section 1. K98-64 later moved the
+monitor update into a transaction that locks and re-reads the row; `Apply("update")`
+still matches because `is_paused` is not written. If any covered file changes
 after that commit, diff it and re-confirm each `Apply` case before trusting a
 pass. Move the sync commit forward only after you have verified the spec
 describes the code at the new commit.

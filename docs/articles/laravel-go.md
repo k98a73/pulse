@@ -490,3 +490,61 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 原因: `Live` は、渡したイベントの `BroadcastOn` の結果を購読先にする。イベントの値はチームごとに違うので、ゼロ値のイベントは正しいチャネルを表さない。
 - 対処: `inertia.Lazy(...).LiveOn(teamChannel(teamID), events.MonitorChecked{})` にした。`LiveOn` はイベントの名前だけを読むので、ゼロ値で足りる。
 - 気づき: docs の `LiveOn` の説明（「イベントのゼロ値で足りる」）どおり。`Live` と `LiveOn` の違いは、購読先をイベントの値から決めるか、引数で決めるかの違い。
+## `db.Table(...).Update` は件数とエラーの 2 つを返す（K98-64）
+
+- 症状: テストの準備で `if err := db.Table("monitors")....Update(ctx, values)` と書くと、`assignment mismatch` でビルドが通らなかった。
+- 原因: `db.Table` の `Update` は `(int64, error)` を返す。`model.Update` は `error` だけを返すので、同じ感覚で書いた。
+- 対処: `if _, err := ...` と受け取った。API の戻り値は、`model.Update` と `db.Table().Update` で違う点に注意する。
+
+## `eventtest` は、モデルの作成イベントも記録する（K98-64）
+
+- 症状: 「イベントが 1 つも発火しない」ことを確かめるつもりで `AssertNothingDispatched()` を使ったら、チェック結果の `model.Created[models.Check]` が記録されていて失敗した。
+- 原因: `eventtest.New` は、ディスパッチされたイベントすべてを記録する。モデルの保存で出る `model.Created` も含まれる（ドキュメントにも書かれている）。
+- 対処: 見たいイベント型だけを `AssertNotDispatched[events.MonitorDown]()` のように指定した。
+
+## イベントは `db.Transaction` の中で発火すると、コミットまで届かない（K98-64）
+
+- 判断: チェック結果の保存と障害の判定を 1 つのトランザクションに入れた。`event.Dispatch` に、トランザクションの `ctx` を渡す。
+- 根拠（docs/events.md）: トランザクションの中での `Dispatch` は、リスナーをコミット後まで保留する。ロールバックされたら保留したイベントは捨てられる。
+- 効果: 障害が作られなかった（ロールバックされた）のに「MonitorDown が届いた」ことにはならない。通知を実装するときも、この前提で作れる。
+
+## テストの DB と、`go test` で SQLite を使う指定（K98-64）
+
+- 症状: `go test ./tests/feature` が `RefreshDatabase needs a database: set DATABASE_URL` で、全テストが失敗した。
+- 原因: `.env` の `DATABASE_URL` は未設定か PostgreSQL を指す。テストは `RefreshDatabase` で DB が必要。
+- 対処: `DATABASE_URL=sqlite:storage/database.sqlite go test ./...` と指定した。[docs/setup.md](../setup.md) の手順と同じ。
+- メモ: `LockForUpdate()` は SQLite では実際にはロックせず、そのまま通った。PostgreSQL での並行性は、本番で確かめる必要がある。
+
+## 検証用に起動した `serve` は、作業ディレクトリの `public/build` を読む（K98-64）
+
+- 症状: 一時ディレクトリから `pulse serve` を起動したら、ログイン画面が空になり、ブラウザで input が見つからなかった。HTML には Vite の `<script>` が出ていなかった。
+- 原因: Vite のマニフェストは、起動時のカレントディレクトリの `public/build/manifest.json` を読む。見つからないと、タグを何も出力しない。
+- 対処: `serve` をリポジトリのルートから起動し、データベースや `APP_KEY` は環境変数で別のものを指定した。
+- 補足: `APP_KEY` が空だと、`/login` が `500` を返す（`crypt: no application encryption key`）。
+
+## `has_one` の `of_many` は、履歴の多いテーブルでは遅い（K98-64）
+
+- 良い点: `model:"has_one,of_many=max:checked_at"` と `With` だけで、モニターごとのクエリー（N+1）を書かずに「最後のチェック」を読めた。
+- 悪い点: 生成される SQL は、親の `id` を `in` に並べたうえで、`group by monitor_id` の `max(checked_at)` と `max(id)` を副問い合わせで求めて結合する。親ごとの全履歴を読むので、件数に比例して遅くなる。
+- 計測（ローカルの SQLite、50 モニター・各 90 日分で 648 万行）: 一覧の `GET /monitors` は、中央値で約 5.2 秒だった。
+- 対処: `db.Table(...).SelectSub` で、モニターごとに `order by checked_at desc, id desc limit 1` の相関副問い合わせを書き、`model.Query` の `WhereIn` に渡した（`checks/latest.go`）。`(monitor_id, checked_at)` の索引を 1 件ずつ引くだけになり、同じデータで約 1.7 ms になった。PostgreSQL では測っていない。
+
+## `RefreshDatabase` の下では、行ロックの並行テストを書けない（K98-64）
+
+- 症状: 同じモニターを 2 つの接続から同時に確認するテストを書こうとしたが、書けなかった。
+- 原因: `RefreshDatabase` は、テスト全体を 1 つのトランザクションで包み、`db.Transaction` はその中のセーブポイントになる（`laraveltest/database.go` の説明）。別の接続は、コミットしていない行を見られない。
+- 対処: 今回はテストを足していない。`FOR UPDATE` による直列化は、コードを読んで確かめただけになっている。
+
+## `reverb:start` の待ち受けポートは `REVERB_PORT` では変わらない（K98-66）
+
+- 症状: `REVERB_PORT=8081` を環境変数に入れて `go run . reverb:start` を起動したら、`ws://[::]:8080` で待ち受けた。ブラウザは 8081 に接続しに行き、購読できなかった。
+- 原因: `reverb:start` の待ち受けポートは、`--port` か Reverb の設定ファイルで決まる。`REVERB_PORT` は、アプリが放送するときの接続先（`REVERB_HOST`、`REVERB_PORT` の組）にだけ使われる。
+- 対処: 待ち受けは `go run . reverb:start --port 8081` と指定し、ブラウザ側は `VITE_REVERB_PORT` を同じ値にしてビルドし直した。
+- 気づき: 放送の接続先と待ち受けの設定は、別の値として確かめる。起動ログの `Reverb running at ...` の行で、待ち受けのポートを確かめられる。
+
+## トランザクション内の `Dispatch` が後から失敗しても、コミット済みのデータは残る（K98-66）
+
+- 判断: チェック結果の保存と障害の判定を 1 つのトランザクションにし、`MonitorChecked` は、そのトランザクションの後で送る。
+- 根拠（framework v0.4.0 の `event.Dispatch`）: トランザクションの中の `Dispatch` は、リスナーをコミット後まで保留する。保留したリスナーが失敗すると、`db.Transaction` は `*db.AfterCommitError` を返すが、データはコミット済み。
+- 対処: `errors.As` で `*db.AfterCommitError` を見分け、コミット済みとして扱う。その場合も `MonitorChecked` は送る。ほかのエラーは、そのまま返す。
+- 気づき: トランザクションの戻り値が `nil` でなくても、コミットされたかどうかは `AfterCommitError` かどうかで決まる。

@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/checks"
 	"app/events"
 	"app/models"
 	"app/rules"
@@ -58,36 +59,70 @@ func (f *MonitorForm) Rules() validation.Rules {
 	)
 }
 
-// MonitorRow is a monitor with the result of its latest check. LastCheckOK is nil until the monitor has been checked.
-type MonitorRow struct {
+// monitorView flattens into the monitor's JSON and adds what the pages derive its status from.
+type monitorView struct {
 	models.Monitor
-	LastCheckOK *bool `json:"last_check_ok"`
+	OpenIncident *models.Incident `json:"open_incident"`
+	LatestCheck  *models.Check    `json:"latest_check,omitzero"`
+}
+
+func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView, error) {
+	open, err := checks.OpenIncidents(ctx, []int64{monitor.ID})
+	if err != nil {
+		return monitorView{}, err
+	}
+
+	view := monitorView{Monitor: monitor}
+	if incident, ok := open[monitor.ID]; ok {
+		view.OpenIncident = &incident
+	}
+
+	return view, nil
+}
+
+func teamMonitorViews(ctx context.Context, teamID int64) ([]monitorView, error) {
+	monitors, err := model.Query[models.Monitor]().
+		WhereEq("team_id", teamID).
+		Latest("id").
+		Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]int64, len(monitors))
+	for i, monitor := range monitors {
+		ids[i] = monitor.ID
+	}
+	open, err := checks.OpenIncidents(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	latest, err := checks.LatestChecks(ctx, teamID)
+	if err != nil {
+		return nil, err
+	}
+
+	views := make([]monitorView, len(monitors))
+	for i, monitor := range monitors {
+		views[i] = monitorView{Monitor: monitor}
+		if incident, ok := open[monitor.ID]; ok {
+			views[i].OpenIncident = &incident
+		}
+		if check, ok := latest[monitor.ID]; ok {
+			views[i].LatestCheck = &check
+		}
+	}
+
+	return views, nil
 }
 
 func Index(r *web.Request) *web.Response {
 	teamID := models.CurrentUser(r).TeamID
 
 	return inertia.Render("Monitors/Index", inertia.Props{
-		"monitors": inertia.Lazy(func(ctx context.Context) ([]MonitorRow, error) {
-			monitors, err := model.Query[models.Monitor]().
-				WhereEq("team_id", teamID).
-				With("latest_check").
-				Latest("id").
-				Get(ctx)
-			if err != nil {
-				return nil, err
-			}
-
-			rows := make([]MonitorRow, 0, len(monitors))
-			for _, monitor := range monitors {
-				row := MonitorRow{Monitor: monitor}
-				if monitor.LatestCheck != nil {
-					row.LastCheckOK = &monitor.LatestCheck.Ok
-				}
-				rows = append(rows, row)
-			}
-
-			return rows, nil
+		"monitors": inertia.Lazy(func(ctx context.Context) ([]monitorView, error) {
+			return teamMonitorViews(ctx, teamID)
 		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
 	})
 }
@@ -153,8 +188,8 @@ func Show(r *web.Request) *web.Response {
 	teamID := monitor.TeamID
 
 	return inertia.Render("Monitors/Show", inertia.Props{
-		"monitor": inertia.Lazy(func(context.Context) (models.Monitor, error) {
-			return TeamMonitor(r)
+		"monitor": inertia.Lazy(func(ctx context.Context) (monitorView, error) {
+			return withOpenIncident(ctx, monitor)
 		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
 		"checks": inertia.Lazy(func(ctx context.Context) ([]models.Check, error) {
 			return model.Query[models.Check]().
@@ -187,21 +222,42 @@ func Update(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	now := date.Now(r)
-	if err := model.Update(r, &monitor, db.Values{
-		"type":             form.Type,
-		"name":             form.Name,
-		"target":           form.Target,
-		"interval_seconds": form.IntervalSeconds,
-		"timeout_seconds":  form.TimeoutSeconds,
-		"expected_status":  form.ExpectedStatus,
-		"keyword":          form.storedKeyword(),
-		"next_check_at":    db.Raw("case when is_paused then next_check_at else ? end", now),
-	}); err != nil {
+	if err := updateMonitor(r, &monitor, form); err != nil {
 		return web.Fail(err)
 	}
 
 	return web.RedirectRoute("monitors.show", "monitor", &monitor)
+}
+
+// An incident belongs to the target that failed, so changing the target closes it.
+func updateMonitor(ctx context.Context, monitor *models.Monitor, form MonitorForm) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		// The lock keeps a check of the old target from opening an incident after this closes it.
+		current, err := model.Query[models.Monitor]().WhereEq("id", monitor.ID).LockForUpdate().First(ctx)
+		if err != nil {
+			return err
+		}
+		targetChanged := current.Target != form.Target
+		*monitor = current
+
+		if err := model.Update(ctx, monitor, db.Values{
+			"type":             form.Type,
+			"name":             form.Name,
+			"target":           form.Target,
+			"interval_seconds": form.IntervalSeconds,
+			"timeout_seconds":  form.TimeoutSeconds,
+			"expected_status":  form.ExpectedStatus,
+			"keyword":          form.storedKeyword(),
+			"next_check_at":    db.Raw("case when is_paused then next_check_at else ? end", date.Now(ctx)),
+		}); err != nil {
+			return err
+		}
+		if !targetChanged {
+			return nil
+		}
+
+		return checks.CloseIncident(ctx, monitor.ID)
+	})
 }
 
 func Destroy(r *web.Request) *web.Response {

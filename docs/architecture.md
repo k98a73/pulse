@@ -50,6 +50,30 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 `claim` は実際の確認 (プローブ) の前に行うため、結果の保存 (`INSERT`) に失敗すると、その期限のチェック結果は残りません。次の期限は予定どおり進みます。二重保存を防ぐことを優先し、DB エラー時に 1 回分を失う方を選んでいます。
 
+## 障害 (incident) の検知
+
+`checks/incidents.go` の `trackIncident` が、チェック結果の保存と同じトランザクションで判定します。
+
+- 連続 2 回失敗したら、`incidents` に障害を 1 件作り、`MonitorDown` イベントを発火する。障害の開始時刻は、連続の最初の失敗の時刻
+- 単発の失敗では障害を作らない。成功と失敗が交互に来る場合 (flap) も作らない
+- 障害が開いている間の失敗は、新しい障害を作らず、イベントも発火しない
+- 障害が開いている間に成功したら、障害の `resolved_at` を埋め、`MonitorRecovered` イベントを発火する
+
+チェック結果の保存の前にモニターの行を `FOR UPDATE` でロックするので、同じモニターの判定が並行して走ることはありません。判定に失敗すると、そのチェック結果もロールバックされて残りません。イベントはトランザクションのコミット後に届きます。
+
+連続とみなすのは、間隔の 2 倍 (ただし 1 分未満にはしない) 以内に続き、同じ監視先で行われた失敗だけです。一時停止のあとの失敗や、監視先を変える前の失敗は、連続とみなしません。チェック結果には、確認したときの監視先を `checks.target` に保存しています。`listeners/incidents.go` が、`MonitorDown` と `MonitorRecovered` をモニター ID と障害 ID とともにログに出します。通知の送信はまだ実装していません。
+
+監視先を変えると、進行中の障害は、変更した時刻で閉じます (`checks.CloseIncident`)。新しい監視先が復旧したわけではないので、`MonitorRecovered` は発火しません。新しい監視先が連続 2 回失敗すると、新しい障害ができます。一時停止では障害を閉じず、再開後のチェックに引き継ぎます。
+
+一覧と詳細の画面は、次の順で状態を決めます (`resources/js/lib/monitor-status.ts`)。
+
+1. 一時停止中なら「Paused」
+2. `resolved_at` が空の障害があれば「Down」
+3. 今の監視先のチェック結果がなければ「Not checked yet」
+4. 最後のチェックが成功なら「Up」、失敗なら「Failing」
+
+一覧は、各モニターの最後のチェックを 1 回のクエリーで読みます (`checks.LatestChecks`)。モニターごとに `(monitor_id, checked_at)` の索引を 1 件だけ引くので、保持しているチェックの件数が増えても読む量はほぼ変わりません。
+
 ## 日次集計と保持期間
 
 `checks/uptime.go` の `RollUpAndPrune` が、日次の処理をします。
@@ -71,29 +95,29 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 ## データモデル
 
-`database/migrations/` の 9 本のマイグレーションで作ります。アプリのモデルは次の 4 つです。
+`database/migrations/` の 11 本のマイグレーションで作ります。アプリのモデルは次の 5 つです。
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
 | `teams` | `name`、`slug` | テナント。ユーザーは 1 つのチームに属する |
 | `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
 | `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
-| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error` | チェックの 1 回の結果。`checked_at` に索引がある |
+| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
+| `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
 
 フレームワークの `cache`、`jobs` テーブルも使っています。
 
 ## リアルタイム更新
 
-チェックの結果を保存するたびに `MonitorChecked` イベントを送ります。イベントはチームの private チャネル `teams.<team_id>` に届き、ダッシュボードのモニター一覧と詳細は Inertia のライブプロップで再読み込みします。チャネルの認可は `routes/channels.go` で行い、そのチームのメンバーだけが購読できます。`BROADCAST_CONNECTION` が `log` か `discard` のときは、画面の再読み込みが起きないだけで、チェックや画面の表示は通常どおり動きます。
+チェックの結果と、それに伴う障害の開始・解決を保存した後に `MonitorChecked` イベントを送ります（トランザクションのコミット後）。イベントはチームの private チャネル `teams.<team_id>` に届き、ダッシュボードのモニター一覧と詳細は Inertia のライブプロップで再読み込みします。チャネルの認可は `routes/channels.go` で行い、そのチームのメンバーだけが購読できます。`BROADCAST_CONNECTION` が `log` か `discard` のときは、画面の再読み込みが起きないだけで、チェックや画面の表示は通常どおり動きます。
 
 ## 実装していないもの
 
 次の機能は、コードにまだありません。
 
 - 公開ステータスページ (`/status/<team>`)。ルートがなく、`/status/...` は `404` を返す
-- 障害 (incident) の記録と、Slack やメールへの通知
-- 障害の開始と解決のイベント (`MonitorDown` / `MonitorRecovered`)。リアルタイム更新は、今はチェック結果ごとの `MonitorChecked` だけを送る
+- Slack やメールへの障害の通知。`MonitorDown` / `MonitorRecovered` のリスナーは今はログを出すだけ
 - 日次集計の画面表示。`uptime_daily` にはデータが入るが、読み出す画面はない
 - SSL 証明書の期限チェック
 

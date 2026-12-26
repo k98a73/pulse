@@ -7,6 +7,8 @@ import (
 )
 
 // MonitorChecked tells a team's dashboards that a monitor has a new check result.
+// It is dispatched after the check and any incident change are committed, so a
+// reload triggered by it shows the incident too.
 type MonitorChecked struct {
 	MonitorID int64 `json:"monitor_id"`
 	TeamID    int64 `json:"-"`
@@ -15,4 +17,16 @@ type MonitorChecked struct {
 
 func (e MonitorChecked) BroadcastOn() []broadcast.Channel {
 	return []broadcast.Channel{broadcast.Private(fmt.Sprintf("teams.%d", e.TeamID))}
+}
+
+// MonitorDown is dispatched when a monitor's incident opens.
+type MonitorDown struct {
+	MonitorID  int64
+	IncidentID int64
+}
+
+// MonitorRecovered is dispatched when a monitor's open incident resolves.
+type MonitorRecovered struct {
+	MonitorID  int64
+	IncidentID int64
 }

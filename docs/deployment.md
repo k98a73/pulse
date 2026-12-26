@@ -27,7 +27,7 @@
 | `changes` | すべて | コードに影響する変更があるかを判定する。`docs/` や `*.md` だけの変更なら、後続を省く |
 | `secrets` | PR | Betterleaks で秘密の混入を検査する |
 | `go` | PR と main | `gofmt`、`go vet`、`go test ./...` (SQLite) |
-| `go-postgres` | PR と main | PostgreSQL 17 に対して、日次集計・チェック・cron のテストを実行する |
+| `go-postgres` | PR と main | PostgreSQL 17 に対して、日次集計・チェック・障害・cron のテストを実行する |
 | `frontend` | PR と main | 型検査、`npm run check`、ビルド |
 | `build` | main への push | バイナリとアセットを作り、Docker イメージを Artifact Registry に push する |
 | `deploy` | main への push | Cloud Run にデプロイし、`/up` が `200` を返すか確かめる |

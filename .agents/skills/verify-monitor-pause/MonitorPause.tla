@@ -48,7 +48,8 @@ Begin(kind, s) ==
 \* UPDATE statement runs.
 Apply(kind, current) ==
   CASE kind = "update" ->
-         \* handlers/monitors/monitors.go Update writes settings fields and:
+         \* handlers/monitors/monitors.go updateMonitor locks and re-reads the
+         \* row, then writes the changed settings fields and:
          \*   next_check_at = CASE WHEN is_paused THEN next_check_at ELSE now END
          \* It does not write is_paused.
          [paused    |-> current.paused,

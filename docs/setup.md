@@ -124,7 +124,7 @@ PostgreSQL に対するテストは、CI の `Go (PostgreSQL)` ジョブで実�
 
 ```sh
 DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable \
-  go test ./tests/feature -run 'RollUp|RunDueChecks|Cron' -count=1
+  go test ./tests/feature -run 'RollUp|RunDueChecks|Cron|Incident|Streak' -count=1
 ```
 
 ## ローカルで Reverb を使う

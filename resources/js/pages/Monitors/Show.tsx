@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { monitorStatus } from '@/lib/monitor-status';
 import type { Check } from '@/types/check';
 import type { Monitor } from '@/types/monitor';
 
@@ -64,8 +65,14 @@ export default function Show({ monitor, checks }: Props) {
                         <Separator className="my-3" />
                         <div className="flex justify-between text-sm">
                             <span className="text-muted-foreground">Status</span>
-                            <span>{monitor.is_paused ? 'Paused' : 'Active'}</span>
+                            <span>{monitorStatus(monitor, checks[0])}</span>
                         </div>
+                        {monitor.open_incident && (
+                            <div className="mt-3 flex justify-between text-sm">
+                                <span className="text-muted-foreground">Incident started</span>
+                                <span>{new Date(monitor.open_incident.started_at).toLocaleString()}</span>
+                            </div>
+                        )}
                     </CardContent>
                 </Card>
 
