@@ -45,7 +45,7 @@
 
 ## 本番で変える値
 
-本番の設定は CI の deploy ジョブで決まります。主な値は次のとおりです。以下は、このブランチを main にマージして deploy したあとの値です。現在の main では `QUEUE_CONNECTION=database` で、キューの worker をコンテナ内で動かしています。詳しくは [デプロイと運用](deployment.md)
+本番の設定は CI の deploy ジョブで決まります。主な値は次のとおりです。詳しくは [デプロイと運用](deployment.md) を参照してください。
 
 - `APP_ENV=production`、`APP_DEBUG=false`
 - `QUEUE_CONNECTION=sync`: キューの worker は持たない

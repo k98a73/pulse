@@ -7,9 +7,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 - **Web サーバー**: Go で書いた 1 つのバイナリ。Laravel for Go のルーティング、認証、セッションを使う
 - **画面**: Inertia v3 と React 19 (TypeScript、Tailwind CSS 4)。サーバーが画面の名前と props を返し、React が描画する
 - **データベース**: 開発は SQLite、本番は PostgreSQL
-- **定期処理**: `schedule:work` が、チェック (10 秒ごと) と日次集計 (毎日 00:05 UTC) などの関数を呼ぶ。このブランチでは、本番では Cloud Scheduler が HTTP で `/cron/*` を呼ぶ構成に変える (マージ後)
-
-> 注: 日次集計、`/cron/*`、`uptime_daily` テーブル、`checks.checked_at` の索引はこのブランチの変更で、main にはまだありません。
+- **定期処理**: 本番では Cloud Scheduler が HTTP で `/cron/*` を呼ぶ。ローカルでは `schedule:work` が、チェック (10 秒ごと) と日次集計 (毎日 00:05 UTC) を呼ぶ
 
 ## ルート
 
@@ -20,8 +18,8 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | 公開 | `GET /`、`/login` | ウェルカムページ、ログイン |
 | 要ログイン | `/dashboard`、`/teams/{team}` | ダッシュボード、チームの表示 |
 | 要ログイン | `/monitors` (CRUD)、`/monitors/{monitor}/pause` | モニターの作成・編集・削除、一時停止と再開 |
-| Cron (Bearer、このブランチのみ) | `POST /cron/check-runs` | 期限が来たモニターを実行する |
-| Cron (Bearer、このブランチのみ) | `POST /cron/uptime-rollups` | 日次集計と古いチェックの削除をする |
+| Cron (Bearer) | `POST /cron/check-runs` | 期限が来たモニターを実行する |
+| Cron (Bearer) | `POST /cron/uptime-rollups` | 日次集計と古いチェックの削除をする |
 | 運用 | `/up` | ヘルスチェック |
 
 `/cron/*` はセッションも CSRF も使わず、`CRON_TOKEN` の Bearer トークンだけで守っています (`middleware/cron.go`)。トークンが空のときは、すべて `401` を返します。
@@ -58,7 +56,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 - 結果は `uptime_daily` に `upsert` で書く。値は加算せず、再計算した値で上書きするので、同じ日を何度集計しても件数は増えない
 - 集計が終わったあとで、90 日より古い `checks` を削除する。集計されていない日のチェックは削除しない
 
-`schedule:work` では毎日 00:05 UTC に呼ばれ、マージ後の本番では Cloud Scheduler が `/cron/uptime-rollups` から呼びます。
+ローカルでは `schedule:work` が毎日 00:05 UTC に呼び、本番では Cloud Scheduler が `/cron/uptime-rollups` から呼びます。
 
 ## 公開アドレスの制限
 
@@ -71,7 +69,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 ## データモデル
 
-`database/migrations/` の 9 本のマイグレーションで作ります (main にあるのは最初の 7 本。残りの 2 本、`uptime_daily` のテーブルと `checked_at` の索引は、このブランチで追加しました)。アプリのモデルは次の 4 つです。
+`database/migrations/` の 9 本のマイグレーションで作ります。アプリのモデルは次の 4 つです。
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
@@ -79,7 +77,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
 | `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
 | `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error` | チェックの 1 回の結果。`checked_at` に索引がある |
-| `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意。このブランチのみ |
+| `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
 
 フレームワークの `cache`、`jobs` テーブルも使っています。
 

@@ -2,15 +2,13 @@
 
 本番環境の構成と、CI/CD の流れを説明します。手順の詳細 (gcloud コマンドなど) は [運用資料](agents/operations.md) にあります。
 
-> 注: 日次集計、Cloud Scheduler による定期処理 (`/cron/*`)、PostgreSQL 向けの CI ジョブは、ブランチ `claude/K98-69-daily-uptime-rollup` の変更です。main にはまだマージしていないので、本番にはまだ反映されていません。下の表で、現在の main とマージ後の構成を分けて書いています。
-
 ## 本番の構成
 
-| 項目 | 現在の main (デプロイ済み) | このブランチをマージした後 |
-| --- | --- | --- |
-| 実行環境 | Cloud Run のサービス 1 つ。`min-instances=1`、`max-instances=1`、`--no-cpu-throttling` | `min-instances=0`、`max-instances=1`、CPU のスロットリング有効。リクエストがないときは 0 台まで縮む |
-| キュー | `QUEUE_CONNECTION=database`。コンテナ内の `queue:work` が処理する | `QUEUE_CONNECTION=sync`。キューの worker は持たない |
-| 定期処理 | コンテナ内の `schedule:work` が、10 秒ごとにチェックを実行する | Cloud Scheduler が `/cron/*` を HTTP で呼ぶ |
+| 項目 | 内容 |
+| --- | --- |
+| 実行環境 | Cloud Run のサービス 1 つ。`min-instances=0`、`max-instances=1`、CPU のスロットリング有効。リクエストがないときは 0 台まで縮む |
+| キュー | `QUEUE_CONNECTION=sync`。キューの worker は持たない |
+| 定期処理 | Cloud Scheduler が `/cron/*` を HTTP で呼ぶ |
 
 共通の構成は次のとおりです。
 
@@ -18,7 +16,7 @@
 - **起動処理**: コンテナの `docker-entrypoint.sh` が、先に `migrate --force` を実行してから `serve` を起動する
 - **秘密の値**: `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
 
-マージ後はキューの worker がないので、`QUEUE_CONNECTION=sync` にします。今のアプリはキューに積む処理を持たないので、問題は起きません。キューの処理を追加するときは、worker か別の方式を決めてから追加します。
+キューの worker はないので、`QUEUE_CONNECTION=sync` にします。今のアプリはキューに積む処理を持たないので、問題は起きません。キューの処理を追加するときは、worker か別の方式を決めてから追加します。
 
 ## CI/CD
 
@@ -29,7 +27,7 @@
 | `changes` | すべて | コードに影響する変更があるかを判定する。`docs/` や `*.md` だけの変更なら、後続を省く |
 | `secrets` | PR | Betterleaks で秘密の混入を検査する |
 | `go` | PR と main | `gofmt`、`go vet`、`go test ./...` (SQLite) |
-| `go-postgres` | PR と main | PostgreSQL 17 に対して、日次集計・チェック・cron のテストを実行する (このブランチで追加。main にはまだない) |
+| `go-postgres` | PR と main | PostgreSQL 17 に対して、日次集計・チェック・cron のテストを実行する |
 | `frontend` | PR と main | 型検査、`npm run check`、ビルド |
 | `build` | main への push | バイナリとアセットを作り、Docker イメージを Artifact Registry に push する |
 | `deploy` | main への push | Cloud Run にデプロイし、`/up` が `200` を返すか確かめる |
@@ -38,7 +36,7 @@
 
 ## 定期処理
 
-このブランチをマージした後、本番では Cloud Scheduler が次の 2 つを呼びます。どちらも `Authorization: Bearer` でトークンを送ります。
+本番では Cloud Scheduler が次の 2 つを呼びます。どちらも `Authorization: Bearer` でトークンを送ります。ジョブの作成と有効化の手順は [運用資料](agents/operations.md) の「Scheduled work」にあります。
 
 | ルート | 頻度 (UTC) | 役割 |
 | --- | --- | --- |

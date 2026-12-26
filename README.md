@@ -9,7 +9,7 @@ Laravel for Go と Inertia + React で作った、稼働監視サービスです
 Pulse は、外部の Web サイトや TCP ポートの応答を定期的に確かめるサービスです。
 
 - 監視対象 (HTTP または TCP) を登録すると、設定した間隔でチェックします
-- チェックの結果は 1 件ずつ保存します。日ごとの成功数と総数を集計する機能は、このブランチで追加しました
+- チェックの結果は 1 件ずつ保存し、日ごとの成功数と総数も集計します
 - 監視対象はチーム単位で管理します。ユーザーは 1 つのチームに属し、サインアップはありません
 
 公開ステータスページ、障害の通知、リアルタイムの画面更新は、まだ実装していません。[今後の予定](#今後の予定) を参照してください。
@@ -29,10 +29,8 @@ Pulse は、外部の Web サイトや TCP ポートの応答を定期的に確�
 - **HTTP チェック**: 期待するステータスコードと、本文に含むキーワードを確かめる
 - **TCP チェック**: 指定したホストとポートに接続できるかを確かめる
 - **定期実行**: 期限が来たモニターを、並列に最大 10 件ずつ実行する
-- **日次集計** (このブランチで追加。main にはまだない): 日ごとの成功数と総数を保存し、90 日より古いチェックを削除する
+- **日次集計**: 日ごとの成功数と総数を保存し、90 日より古いチェックを削除する
 - **公開アドレスの制限**: 内部ネットワークのアドレスは監視対象にできず、接続時にも確かめる
-
-日次集計と Cloud Scheduler による定期実行は、ブランチ `claude/K98-69-daily-uptime-rollup` の変更です。main にはまだマージしていません。
 
 制限値は次のとおりです。間隔は 30 秒から 1 日、タイムアウトは最大 60 秒、チームあたりのモニターは 50 件までです。詳しくは [アーキテクチャ](docs/architecture.md) を参照してください。
 
@@ -44,8 +42,8 @@ Pulse は、外部の Web サイトや TCP ポートの応答を定期的に確�
 | 画面 | Inertia v3、React 19、TypeScript | サーバーのルートから画面を返すので、別の API を作らずに済む |
 | スタイル | Tailwind CSS 4、shadcn/ui 形式のコンポーネント | UI の部品を手元のコードとして持てる |
 | データベース | SQLite (開発)、PostgreSQL (本番) | 開発はデータベースサーバーなしで動く。本番は PostgreSQL で動かす。どちらも同じマイグレーションで動く |
-| 実行環境 | Cloud Run | リクエストがないときは 0 台まで縮められるので、常駐の費用がかからない (このブランチの構成。main は現在 1 台で常時稼働) |
-| 定期実行 | Cloud Scheduler | 常駐の worker を持たず、HTTP で定期処理を呼べる (このブランチで導入) |
+| 実行環境 | Cloud Run | リクエストがないときは 0 台まで縮められるので、常駐の費用がかからない  |
+| 定期実行 | Cloud Scheduler | 常駐の worker を持たず、HTTP で定期処理を呼べる |
 | CI/CD | GitHub Actions (Workload Identity Federation) | 鍵をリポジトリに置かずに、Artifact Registry へ push し Cloud Run にデプロイできる |
 | 監視 | Sentry、Healthchecks、Cloud Monitoring | エラーの追跡と、定期処理が止まったことの検知 |
 
@@ -54,20 +52,13 @@ Pulse は、外部の Web サイトや TCP ポートの応答を定期的に確�
 ![Pulse system architecture](docs/architecture/pulse-system.drawio.svg)
 
 SVG には draw.io のソースが埋め込まれているので、[app.diagrams.net](https://app.diagrams.net/) で開いて編集できます (File > Open)。編集用のソースは [`docs/architecture/pulse-system.drawio`](docs/architecture/pulse-system.drawio) です。
-
-凡例:
-
-- **実線**: `main` からデプロイされている本番の構成です。
-- **点線または薄い表示**: このブランチ (`claude/K98-69-daily-uptime-rollup`) だけにあり、まだデプロイしていません。マージしてデプロイすると、これが本番の構成になります。コンテナからは `queue:work` と `schedule:work` を外します。
-- **未確認**: UptimeRobot、Cloud Monitoring のアップタイムチェック、Cloudflare の DNS 設定は、`docs/agents/operations.md` の記載に基づいています。これらの設定はこのリポジトリの外にあり、実際のサービスで確認してはいません。
-
 ## 設計の工夫と苦労した点
 
-- **定期実行を HTTP にした** (このブランチ): 常駐の worker をやめて、Cloud Scheduler が `/cron/*` を呼ぶ構成にしました。認証は Bearer トークンで行い、トークンが空のときは拒否します。1 回の実行は 150 秒で新しいモニターの開始をやめ、残りは次回に回します ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
+- **定期実行を HTTP にした**: 常駐の worker をやめて、Cloud Scheduler が `/cron/*` を呼ぶ構成にしました。認証は Bearer トークンで行い、トークンが空のときは拒否します。1 回の実行は 150 秒で新しいモニターの開始をやめ、残りは次回に回します ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
 - **二重のチェックを防ぐ**: チェックの前に `next_check_at` を条件付きで更新し、更新できたものだけを実行します。2 つの実行が重なっても、同じ期限のチェックは 1 回だけ保存されます
 - **内部ネットワークへの接続を防ぐ**: 入力時の判定だけでは、名前解決の結果が内部 IP を指す場合を防げません。接続時にも公開アドレスかを確かめています ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
-- **集計を再計算する** (このブランチ): 日次集計は加算せず、再計算した値で上書きします。何度実行しても件数が増えません。90 日より古いチェックは、集計が終わったあとに削除します
-- **PostgreSQL の索引作成で詰まった** (このブランチ): `Online()` で索引を作ると、migration が永久に待ちました。通常の作成に戻し、大きくなったら作り方を見直す方針にしました ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
+- **集計を再計算する**: 日次集計は加算せず、再計算した値で上書きします。何度実行しても件数が増えません。90 日より古いチェックは、集計が終わったあとに削除します
+- **PostgreSQL の索引作成で詰まった**: `Online()` で索引を作ると、migration が永久に待ちました。通常の作成に戻し、大きくなったら作り方を見直す方針にしました ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
 - **Cloud Run で詰まった**: Supabase の transaction pooler では prepared statement が使えず、CA 証明書は OS の証明書では検証できませんでした。どちらも記録しています ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
 
 ## セットアップ
@@ -80,7 +71,7 @@ clone してローカルで起動するまでの手順は、[セットアップ�
 DATABASE_URL=sqlite:storage/database.sqlite go test ./...
 ```
 
-テストは `tests/feature/` にあり、HTTP のテストが中心です。このブランチでは、日次集計、チェック、cron のテストを CI で PostgreSQL 17 に対しても実行します。フロントエンドは `npm run types:check` と `npm run check` で検査します。
+テストは `tests/feature/` にあり、HTTP のテストが中心です。CI では、日次集計、チェック、cron のテストを PostgreSQL 17 に対しても実行します。フロントエンドは `npm run types:check` と `npm run check` で検査します。
 
 ## ディレクトリ構成
 

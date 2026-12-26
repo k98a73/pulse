@@ -120,7 +120,7 @@ npm run build
 
 作業コピーでは、上記の `go test`、`go vet`、`npm run types:check`、`npm run check`、`npm run build` がすべて成功しました。
 
-PostgreSQL に対するテストは、このブランチ (`claude/K98-69-daily-uptime-rollup`) の CI にある `Go (PostgreSQL)` ジョブで実行しています。main にはまだこのジョブがありません。ローカルでは確認していません。CI が実行しているコマンドは次のとおりです。
+PostgreSQL に対するテストは、CI の `Go (PostgreSQL)` ジョブで実行しています。ローカルでは確認していません。CI が実行しているコマンドは次のとおりです。
 
 ```sh
 DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable \
