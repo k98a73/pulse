@@ -476,3 +476,17 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 規模の見積もり: `checks` の記録は 2026-12-22 のチェックエンジン導入（#8）から始まる。モニターは 1 チームあたり最大 50 件（`models.MaxMonitorsPerTeam`）、最短 60 秒間隔なので、1 件のモニターは 1 日 1,440 行を書く。導入から数日なら、全チームの合計でも数十万行を超えにくい。この規模の通常の索引作成は秒単位で終わる。
 - 判断の理由: `Online()` は `NoTransaction` と組み合わせる必要があるが、この migrator では `create index concurrently` が開いたままのトランザクションを待ち続けて止まった（上の記録）。止まるリスクの方が、数秒の書き込み待ちより大きい。
 - 再検討の条件: `checks` が数千万行を超えたら、別の手順（空の索引を並行で作る・深夜に流す）を検討する。
+
+## Reverb の購読認可はテストで接続を明示しないと 403 になる（K98-66）
+
+- 症状: `POST /broadcasting/auth` のテストが、チームのメンバーでも 403 を返した。ログには「`discard` の接続は購読を認可できない。認可できるのは Reverb の接続だけ」と出ていた。
+- 原因: `tests.New` は `BROADCAST_CONNECTION=discard` を設定している。framework の broadcast は、Reverb 以外の接続では private / presence の購読を必ず拒否する（docs/broadcasting.md の Configuration）。認可のコールバックは呼ばれない。
+- 対処: 認可のテストだけ `laraveltest.Env` で `BROADCAST_CONNECTION=reverb` と `REVERB_APP_ID/KEY/SECRET` を渡した。ほかのテストは `discard` のままにして、ブロードキャストは `broadcasttest.New` で記録した。
+- 気づき: 認可の仕組みを確かめるには、接続の種類に依存することをテストの前提に書いておく必要がある。
+
+## ライブプロップに `LiveOn` を付けないと、イベントの `BroadcastOn` の値で誤ったチャネルを購読する（K98-66）
+
+- 症状: `inertia.Live(value, events.MonitorChecked{})` のように書くと、`TeamID` が 0 のイベントの `BroadcastOn` から `teams.0` を購読する形になる。
+- 原因: `Live` は、渡したイベントの `BroadcastOn` の結果を購読先にする。イベントの値はチームごとに違うので、ゼロ値のイベントは正しいチャネルを表さない。
+- 対処: `inertia.Lazy(...).LiveOn(teamChannel(teamID), events.MonitorChecked{})` にした。`LiveOn` はイベントの名前だけを読むので、ゼロ値で足りる。
+- 気づき: docs の `LiveOn` の説明（「イベントのゼロ値で足りる」）どおり。`Live` と `LiveOn` の違いは、購読先をイベントの値から決めるか、引数で決めるかの違い。

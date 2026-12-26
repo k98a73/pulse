@@ -12,10 +12,12 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
 	"go.laravel.com/task"
 
+	"app/events"
 	"app/models"
 )
 
@@ -78,7 +80,11 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
 
-	return model.Create(ctx, &check)
+	if err := model.Create(ctx, &check); err != nil {
+		return err
+	}
+
+	return event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {

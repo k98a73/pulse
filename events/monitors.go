@@ -1,0 +1,18 @@
+package events
+
+import (
+	"fmt"
+
+	"go.laravel.com/broadcast"
+)
+
+// MonitorChecked tells a team's dashboards that a monitor has a new check result.
+type MonitorChecked struct {
+	MonitorID int64 `json:"monitor_id"`
+	TeamID    int64 `json:"-"`
+	Ok        bool  `json:"ok"`
+}
+
+func (e MonitorChecked) BroadcastOn() []broadcast.Channel {
+	return []broadcast.Channel{broadcast.Private(fmt.Sprintf("teams.%d", e.TeamID))}
+}

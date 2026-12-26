@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"go.laravel.com/broadcast"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
@@ -13,6 +14,7 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
+	"app/events"
 	"app/models"
 	"app/rules"
 )
@@ -57,15 +59,16 @@ func (f *MonitorForm) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	monitors, err := model.Query[models.Monitor]().
-		WhereEq("team_id", models.CurrentUser(r).TeamID).
-		Latest("id").
-		Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	teamID := models.CurrentUser(r).TeamID
 
-	return inertia.Render("Monitors/Index", inertia.Props{"monitors": monitors})
+	return inertia.Render("Monitors/Index", inertia.Props{
+		"monitors": inertia.Lazy(func(ctx context.Context) ([]models.Monitor, error) {
+			return model.Query[models.Monitor]().
+				WhereEq("team_id", teamID).
+				Latest("id").
+				Get(ctx)
+		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+	})
 }
 
 func Create(r *web.Request) *web.Response {
@@ -126,17 +129,21 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	checks, err := model.Query[models.Check]().
-		WhereEq("monitor_id", monitor.ID).
-		Latest("checked_at").
-		OrderByDesc("id").
-		Limit(10).
-		Get(r)
-	if err != nil {
-		return web.Fail(err)
-	}
+	teamID := monitor.TeamID
 
-	return inertia.Render("Monitors/Show", inertia.Props{"monitor": monitor, "checks": checks})
+	return inertia.Render("Monitors/Show", inertia.Props{
+		"monitor": inertia.Lazy(func(context.Context) (models.Monitor, error) {
+			return TeamMonitor(r)
+		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+		"checks": inertia.Lazy(func(ctx context.Context) ([]models.Check, error) {
+			return model.Query[models.Check]().
+				WhereEq("monitor_id", monitor.ID).
+				Latest("checked_at").
+				OrderByDesc("id").
+				Limit(10).
+				Get(ctx)
+		}).LiveOn(teamChannel(teamID), events.MonitorChecked{}),
+	})
 }
 
 func Edit(r *web.Request) *web.Response {
@@ -187,6 +194,10 @@ func Destroy(r *web.Request) *web.Response {
 	}
 
 	return web.RedirectRoute("monitors.index")
+}
+
+func teamChannel(teamID int64) broadcast.Channel {
+	return broadcast.Private(fmt.Sprintf("teams.%d", teamID))
 }
 
 func TeamMonitor(r *web.Request) (models.Monitor, error) {
