@@ -57,10 +57,11 @@ func (f *MonitorForm) Rules() validation.Rules {
 	)
 }
 
-// monitorView flattens into the monitor's JSON and adds the incident open on it, if any.
+// monitorView flattens into the monitor's JSON and adds what the pages derive its status from.
 type monitorView struct {
 	models.Monitor
 	OpenIncident *models.Incident `json:"open_incident"`
+	LatestCheck  *models.Check    `json:"latest_check,omitzero"`
 }
 
 func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView, error) {
@@ -80,7 +81,6 @@ func withOpenIncident(ctx context.Context, monitor models.Monitor) (monitorView,
 func Index(r *web.Request) *web.Response {
 	monitors, err := model.Query[models.Monitor]().
 		WhereEq("team_id", models.CurrentUser(r).TeamID).
-		With("latest_check").
 		Latest("id").
 		Get(r)
 	if err != nil {
@@ -96,11 +96,19 @@ func Index(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
+	latest, err := checks.LatestChecks(r, models.CurrentUser(r).TeamID)
+	if err != nil {
+		return web.Fail(err)
+	}
+
 	views := make([]monitorView, len(monitors))
 	for i, monitor := range monitors {
 		views[i] = monitorView{Monitor: monitor}
 		if incident, ok := open[monitor.ID]; ok {
 			views[i].OpenIncident = &incident
+		}
+		if check, ok := latest[monitor.ID]; ok {
+			views[i].LatestCheck = &check
 		}
 	}
 

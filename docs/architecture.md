@@ -72,6 +72,8 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 3. 今の監視先のチェック結果がなければ「Not checked yet」
 4. 最後のチェックが成功なら「Up」、失敗なら「Failing」
 
+一覧は、各モニターの最後のチェックを 1 回のクエリーで読みます (`checks.LatestChecks`)。モニターごとに `(monitor_id, checked_at)` の索引を 1 件だけ引くので、保持しているチェックの件数が増えても読む量はほぼ変わりません。
+
 ## 日次集計と保持期間
 
 `checks/uptime.go` の `RollUpAndPrune` が、日次の処理をします。

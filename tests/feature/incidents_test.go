@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 
+	"app/checks"
 	"app/database/factories"
 	"app/events"
 	"app/models"
@@ -281,4 +282,38 @@ func TestMonitorListReportsTheLatestCheckBesideTheIncidentState(t *testing.T) {
 	client.ActingAs(&user).Get(client.Route("monitors.index")).
 		AssertOK().
 		AssertProp("monitors.0.latest_check.ok", true)
+}
+
+func TestMonitorListBesideIncidentsGivesEachMonitorItsOwnNewestCheck(t *testing.T) {
+	// Given: one monitor that recovered, one that is failing, and one never checked.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	up := serve(t, http.StatusOK, "ok")
+	down := serve(t, http.StatusInternalServerError, "")
+	recovered := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, recovered, down.URL)
+	client.Travel(time.Minute)
+	sweep(t, client, recovered, up.URL)
+	failing := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, failing, down.URL)
+	otherTeams := dueMonitor(client, up.URL)
+	sweep(t, client, otherTeams, up.URL)
+	// Created after the last sweep, so it has no check.
+	client.Create(factories.Monitor.For(*user.Team, "team"))
+
+	latest, err := checks.LatestChecks(client.Context(), user.TeamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, leaked := latest[otherTeams.ID]; leaked || len(latest) != 2 {
+		t.Fatalf("got the latest checks of %d monitors, want the team's 2", len(latest))
+	}
+
+	// When: the user opens the monitor list, newest monitor first.
+	// Then: each row carries only its own newest check.
+	client.ActingAs(&user).Get(client.Route("monitors.index")).
+		AssertOK().
+		AssertPropMissing("monitors.0.latest_check").
+		AssertProp("monitors.1.latest_check.ok", false).
+		AssertProp("monitors.2.latest_check.ok", true)
 }

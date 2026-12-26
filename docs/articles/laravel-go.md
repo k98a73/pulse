@@ -509,9 +509,12 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
 - 対処: `serve` をリポジトリのルートから起動し、データベースや `APP_KEY` は環境変数で別のものを指定した。
 - 補足: `APP_KEY` が空だと、`/login` が `500` を返す（`crypt: no application encryption key`）。
 
-## 一覧の「最後のチェック」は `has_one` の `of_many` で読める（K98-64）
+## `has_one` の `of_many` は、履歴の多いテーブルでは遅い（K98-64）
 
-- 良い点: `LatestCheck *Check` に `model:"has_one,of_many=max:checked_at"` を付け、`With("latest_check")` で読むと、モニターごとのクエリー（N+1）を書かずに済んだ。
+- 良い点: `model:"has_one,of_many=max:checked_at"` と `With` だけで、モニターごとのクエリー（N+1）を書かずに「最後のチェック」を読めた。
+- 悪い点: 生成される SQL は、親の `id` を `in` に並べたうえで、`group by monitor_id` の `max(checked_at)` と `max(id)` を副問い合わせで求めて結合する。親ごとの全履歴を読むので、件数に比例して遅くなる。
+- 計測（ローカルの SQLite、50 モニター・各 90 日分で 648 万行）: 一覧の `GET /monitors` は、中央値で約 5.2 秒だった。
+- 対処: `db.Table(...).SelectSub` で、モニターごとに `order by checked_at desc, id desc limit 1` の相関副問い合わせを書き、`model.Query` の `WhereIn` に渡した（`checks/latest.go`）。`(monitor_id, checked_at)` の索引を 1 件ずつ引くだけになり、同じデータで約 1.7 ms になった。PostgreSQL では測っていない。
 
 ## `RefreshDatabase` の下では、行ロックの並行テストを書けない（K98-64）
 
