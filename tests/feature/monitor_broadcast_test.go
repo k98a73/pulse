@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"app/models"
 	"go.laravel.com/broadcast"
@@ -91,6 +92,10 @@ func TestMonitorIndexShowsTheLatestCheckStatus(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
 	down := client.Create(factories.Monitor.For(*user.Team, "team"))
+	client.Create(factories.Check.For(down, "monitor").State(func(_ *factory.Faker, c *models.Check) {
+		c.Ok = true
+		c.CheckedAt = client.Now().Add(-time.Hour)
+	}))
 	client.Create(factories.Check.For(down, "monitor").State(func(_ *factory.Faker, c *models.Check) {
 		c.Ok = false
 		c.CheckedAt = client.Now()

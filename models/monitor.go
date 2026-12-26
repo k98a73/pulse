@@ -29,5 +29,6 @@ type Monitor struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 
-	Team *Team `json:"team,omitzero" model:"belongs_to"`
+	Team        *Team  `json:"team,omitzero" model:"belongs_to"`
+	LatestCheck *Check `json:"latest_check,omitzero" model:"has_one,of_many=max:checked_at"`
 }

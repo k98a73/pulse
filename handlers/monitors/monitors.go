@@ -2,7 +2,6 @@ package monitors
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -72,6 +71,7 @@ func Index(r *web.Request) *web.Response {
 		"monitors": inertia.Lazy(func(ctx context.Context) ([]MonitorRow, error) {
 			monitors, err := model.Query[models.Monitor]().
 				WhereEq("team_id", teamID).
+				With("latest_check").
 				Latest("id").
 				Get(ctx)
 			if err != nil {
@@ -81,18 +81,8 @@ func Index(r *web.Request) *web.Response {
 			rows := make([]MonitorRow, 0, len(monitors))
 			for _, monitor := range monitors {
 				row := MonitorRow{Monitor: monitor}
-				latest, err := model.Query[models.Check]().
-					WhereEq("monitor_id", monitor.ID).
-					Latest("checked_at").
-					OrderByDesc("id").
-					First(ctx)
-				var notFound *db.NotFoundError
-				switch {
-				case errors.As(err, &notFound):
-				case err != nil:
-					return nil, err
-				default:
-					row.LastCheckOK = &latest.Ok
+				if monitor.LatestCheck != nil {
+					row.LastCheckOK = &monitor.LatestCheck.Ok
 				}
 				rows = append(rows, row)
 			}

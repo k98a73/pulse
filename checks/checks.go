@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -84,7 +85,12 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		return err
 	}
 
-	return event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
+	// The result is already saved, so a failed broadcast must not fail the sweep or skip its heartbeat.
+	if err := event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok}); err != nil {
+		slog.WarnContext(ctx, "Monitor check broadcast failed.", "monitor_id", monitor.ID, "error", err)
+	}
+
+	return nil
 }
 
 func probeHTTP(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, check models.Check) models.Check {
