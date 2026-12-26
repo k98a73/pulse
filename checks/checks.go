@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"go.laravel.com"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -108,7 +108,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	// Broadcasting after the commit means the reload sees the saved check and incident.
 	// The result is already saved, so a failed broadcast must not fail the sweep or skip its heartbeat.
 	if dispatchErr := event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok}); dispatchErr != nil {
-		slog.WarnContext(ctx, "Monitor check broadcast failed.", "monitor_id", monitor.ID, "error", dispatchErr)
+		laravel.Report(ctx, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
 	}
 
 	return nil
