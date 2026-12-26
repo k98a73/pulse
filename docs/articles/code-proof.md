@@ -42,4 +42,13 @@ Lean 4 でコードを検証するスキル code-proof（facebookresearch/code-p
 
 ### 掲載時の注意
 
-- Linux での実行は未確認（取得・照合・展開までを macOS 上で確認した）。記事にする前に実際のクラウド環境で試す
+- Linux (Claude Code のクラウド環境) での実行: 2026-12-26 に、別のクラウドセッションで実行できたことを、ユーザーが報告しています（ユーザーの報告で、このセッションでは再確認していない）。取得・照合・展開は macOS 上で確認した
+
+## 日次集計の保持ルールの証明で詰まった点 (2026-12-26)
+
+対象: `checks/uptime.go` の `RollUpAndPrune`。モデルと結果は [docs/verification/](../verification/README.md) にある。
+
+- **状態の読み方で `omega` が通らない**: `wp_eval` は `σ.gv "x"` を `σ.glob.vars {name := "x"}` に展開する。仮定の書き方が混ざると、`omega` は同じ値を別の原子として扱い、証明が閉じない。`simp only [gv_def, lv_def]` で揃えると通った。
+- **ループの不変条件に入口の値を入れる**: `N` と `R` は、ループの中で書かれないが、不変条件に書かないと出口で `C = N - R` の値が結べない。入口の値を `obtain ⟨N0, hN0⟩ : ∃ n, … = n` で固定して、不変条件の引数にすると書けた。
+- **`unfold` が必要な場面**: 本体の目標に `inv` が残っていて、`simp only [inv]` が「進展なし」で失敗した。`unfold inv` で展開できた。
+- **誤った版は別ファイルに**: `Verify.lean` のフリーズ範囲 (仕様まで) を変えないよう、1 日早く止まる版は `Mutant.lean` に分けた。反例は `not_holds_of_runMain` で示した。

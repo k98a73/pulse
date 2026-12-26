@@ -46,6 +46,7 @@ Pulse は、外部の Web サイトや TCP ポートの応答を定期的に確�
 | 定期実行 | Cloud Scheduler | 常駐の worker を持たず、HTTP で定期処理を呼べる |
 | CI/CD | GitHub Actions (Workload Identity Federation) | 鍵をリポジトリに置かずに、Artifact Registry へ push し Cloud Run にデプロイできる |
 | 監視 | Sentry、Healthchecks、Cloud Monitoring | エラーの追跡と、定期処理が止まったことの検知 |
+| 形式検証 | TLA+ (TLC)、Lean 4 (code-proof の breeze レーン) | 一時停止と再開の並行実行を TLC で全探索し、日次集計の保持ルールを Lean で証明した。どちらも手書きのモデルの検証で、Go のコードそのものではない。詳細は [docs/verification/](docs/verification/README.md) |
 
 ## システム構成図
 
@@ -60,6 +61,20 @@ SVG には draw.io のソースが埋め込まれているので、[app.diagrams
 - **集計を再計算する**: 日次集計は加算せず、再計算した値で上書きします。何度実行しても件数が増えません。90 日より古いチェックは、集計が終わったあとに削除します
 - **PostgreSQL の索引作成で詰まった**: `Online()` で索引を作ると、migration が永久に待ちました。通常の作成に戻し、大きくなったら作り方を見直す方針にしました ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
 - **Cloud Run で詰まった**: Supabase の transaction pooler では prepared statement が使えず、CA 証明書は OS の証明書では検証できませんでした。どちらも記録しています ([docs/articles/laravel-go.md](docs/articles/laravel-go.md))
+
+## 形式検証
+
+形式検証の結果を [docs/verification/](docs/verification/README.md) にまとめています。どちらも、Pulse の Go コードそのものではなく、手書きのモデルを対象にしています。
+
+- **モニターの一時停止と再開 (TLA+ / TLC)**: 2 つのリクエストの並行実行を、モデルで全探索しました。一時停止中のモニターには次回チェックの予定がないこと、確定した一時停止や再開が並行する編集で元に戻らないことを確認しました。エラーは見つかりませんでした (32 状態)。わざと誤った版では、一時停止が編集で元に戻る反例が見つかりました。
+- **日次集計の保持ルール (Lean 4、code-proof の breeze レーン)**: `checks/uptime.go` の `RollUpAndPrune` の削除ルールを Lean で書き、集計されていない日のチェックは削除されないことを証明しました (保持期間は 0 日以上の任意の値)。仮定は、古い日はすでに集計されていることと、集計中に新しいチェックが入らないことです。集計を 1 日早く止める誤った版では、保持期間 0 日の場合に反例が見つかりました。実際の 90 日の保持期間では、この誤った版でも削除の結果は変わりません。
+
+限界は次のとおりです。
+
+- どちらのモデルも、Go のコードを人が読んで写したものです。コードを変えたときは、モデルも合わせて直す必要があります。
+- モデルと実装がずれていれば、証明や検査は実装について何も保証しません。
+
+code-proof は、手元の Mac のほか、Claude Code のクラウド環境でも実行できます。
 
 ## セットアップ
 

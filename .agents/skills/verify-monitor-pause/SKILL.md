@@ -85,10 +85,14 @@ directly in `tests/feature/checks_test.go`. Extend this model if those engine
 semantics change or if the web handlers start sharing more scheduling state
 with it.
 
-**Sync commit:** the spec was last confirmed against code at `550e89a`
-(branch `ft/k98-63-check-engine`). No covered file changed between `f0497a8`
-and `550e89a`. If any covered file changed after
-that commit, diff it and re-confirm each `Apply` case before trusting a
+**Sync commit:** the spec was last confirmed against code at `e84a1a2`
+(branch `claude/K98-69-daily-uptime-rollup`). Since `550e89a`, the covered
+file `handlers/monitors/monitors.go` changed (type and keyword columns, a
+per-team create limit); `models/monitor.go` changed only in constants for
+the other fields, and `handlers/pauses/pauses.go` did not change. Each
+`Apply` case was re-read against that code and still matches. The record is
+in `docs/verification/README.md`, section 1. If any covered file changes
+after that commit, diff it and re-confirm each `Apply` case before trusting a
 pass. Move the sync commit forward only after you have verified the spec
 describes the code at the new commit.
 
