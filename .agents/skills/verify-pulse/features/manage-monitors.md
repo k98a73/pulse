@@ -5,11 +5,11 @@ A signed-in user lists their team's monitors, creates one (name, target URL, int
 ## Sub-features
 
 - `list-empty` shows a `No monitors yet` empty state when the team has none.
-- `list-populated` shows each monitor's name, target, interval, and `Paused` badge when paused.
+- `list-populated` shows each monitor's name, target, interval, a `Paused` badge when paused, and a `Down` badge while an incident is open (not shown while paused).
 - `create` validates and stores a monitor, then lands on its show page.
 - `create-tcp` stores a TCP monitor with a public `host:port` target. The form then shows `Host and port` instead of `Target URL`, and hides `Expected status` and `Keyword`.
 - `create-validation` redisplays the form with field errors on invalid input.
-- `show` displays type, target, interval, timeout, next check, and an `Active`/`Paused` badge. For HTTP monitors it also shows expected status and keyword; a TCP monitor omits both.
+- `show` displays type, target, interval, timeout, next check, and an `Active`/`Paused` badge. For HTTP monitors it also shows expected status and keyword; a TCP monitor omits both. A `Status` row reads `Up`, `Down` (with an open incident), or `Paused`, and `Incident started` appears only while an incident is open.
 - `edit` prefills the form and updates the record.
 - `delete` asks for confirmation in a dialog, then removes the row and returns to the list.
 

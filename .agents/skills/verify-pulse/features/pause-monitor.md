@@ -30,6 +30,6 @@ Preconditions:
 
 - The `Pause`/`Resume` button is a single control whose label and form method (`post` vs `delete`) swap — re-snapshot after each click; a stale ref may target the pre-toggle state.
 - Pausing clears `next_check_at` to null; resuming sets it to the current time. Assert `is_paused` and null/non-null `next_check_at`, not the timestamp format.
-- The list row shows only a `Paused` badge; no `Active` badge is rendered on `/monitors`. `Active` appears only on the show page.
+- The list row shows a `Paused` badge (or a `Down` badge for an open incident, which is hidden while paused); no `Active` badge is rendered on `/monitors`. `Active` appears only on the show page.
 - Pause and resume from either entry point redirect to `/monitors`, whatever page they were clicked on.
 - Both entry points (row button, show-page button) hit the same endpoint; verify each separately — proving one does not prove the other.
