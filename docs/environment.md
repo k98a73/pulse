@@ -50,7 +50,7 @@
 本番の設定は CI の deploy ジョブで決まります。主な値は次のとおりです。詳しくは [デプロイと運用](deployment.md) を参照してください。
 
 - `APP_ENV=production`、`APP_DEBUG=false`
-- `QUEUE_CONNECTION=database`: キューは DB に積み、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（K98-65 で追加）。放送もこのキューを通るので、リアルタイム更新は次の巡回まで遅れる
+- `QUEUE_CONNECTION=database`: キューは DB に積み、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（K98-65 で追加）。放送（`MonitorChecked`）はキューを通さず送るので、リアルタイム更新は遅れない
 - `REVERB_ENABLED=false`: コンテナ内で Reverb は起動しない
 - `BROADCAST_CONNECTION`: `PUSHER_APP_KEY` があれば `reverb`（Pusher に送る）、なければ `log`（放送は無効で、チェックごとに log へ 1 行出ます）
 - `SESSION_DRIVER=database`、`CACHE_STORE=database`、`DB_MAX_CONNECTIONS=3`

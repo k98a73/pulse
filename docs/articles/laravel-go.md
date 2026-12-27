@@ -605,3 +605,12 @@ Slack の Incoming Webhook 通知を、イベントのリスナーから送っ�
   - 以前は `err.Error()` の文字列を `strings.ReplaceAll` で書き換えていた。URL の形式が変わると置換が効かなくなるので、framework に任せる方が安全。
   - `RedactURL` は scheme と host だけを残す。パスやクエリが秘密の URL（Slack、Discord の Webhook など）に使える。
   - テストでは、接続失敗のエラーに Webhook URL の全体が含まれないことを確かめる。
+
+## `BroadcastNow` は queue を通さず、失敗を `event.Dispatch` の戻り値で返す（K98-65）
+
+- 症状: 放送を database queue に積むと、Cron の毎分の drain まで、ダッシュボードの更新が約 1 分遅れる。
+- 対処: イベントに `BroadcastNow() bool` を付けて `true` を返す。`Publish` を直接呼ぶので、`QUEUE_CONNECTION` に関係なく queue を通らない。
+- 気づき:
+  - queue 経由の放送は、失敗を job の中で扱う。`BroadcastNow` は `event.Dispatch` が `Publish` のエラーを戻り値で返すので、呼び出し側が扱う必要がある。
+  - Reverb の HTTP timeout は既定で 10 秒。`ctx` に deadline がないと、Pusher が遅いときは 10 秒まで止まる。呼び出し側で `context.WithTimeout` を渡すと、deadline も効く。
+  - テストは `broadcasttest` の `Broadcast.Queued` で、queue を通ったかを確かめられる。`broadcast.From(ctx).Fake(conn)` に `Publish` が `ctx.Done()` を待つ接続を入れると、遅い Pusher を再現できる。

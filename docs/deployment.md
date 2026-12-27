@@ -17,7 +17,7 @@
 - **起動処理**: コンテナの `docker-entrypoint.sh` が、先に `migrate --force` を実行してから `serve` を起動する
 - **秘密の値**: `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む。Pusher を使うときは、Pusher の app secret も Secret Manager (`pulse-pusher-app-secret`) から読む
 
-キューは `database` に積みます。常駐の worker は持たず、Cloud Scheduler が毎分 `POST /cron/queue-work` を呼び、キューが空になるまで（最大 50 秒）ジョブを処理します。キューは普段空なので、呼び出しはすぐ終わり、費用はほぼかかりません（Cloud Run は `min-instances=0`、CPU のスロットリングのままです）。通知の再試行は、この巡回の間隔（約 1 分）に従います。`SendSlackNotification` の `JobOptions` で、失敗時は 3 回まで再試行します。放送もこのキューを通るため、ダッシュボードのリアルタイム更新は次の巡回まで（約 1 分）遅れます。巡回を待たずに送るかは未決めです（イベントに `BroadcastNow` を付けると、キューを通らずに送れます）。放送ジョブには再試行の設定がなく、Pusher への送信が失敗すると ERROR ログに残ります。本番の放送は、`PUSHER_APP_KEY` を設定したときだけ Pusher に送られ、それ以外は `log` のままです。
+キューは `database` に積みます。常駐の worker は持たず、Cloud Scheduler が毎分 `POST /cron/queue-work` を呼び、キューが空になるまで（最大 50 秒）ジョブを処理します。キューは普段空なので、呼び出しはすぐ終わり、費用はほぼかかりません（Cloud Run は `min-instances=0`、CPU のスロットリングのままです）。通知の再試行は、この巡回の間隔（約 1 分）に従います。`SendSlackNotification` の `JobOptions` で、失敗時は 3 回まで再試行します。チェック結果の放送（`MonitorChecked`）は `BroadcastNow` でキューを通さず送るため、ダッシュボードのリアルタイム更新は遅れません。Pusher への送信が失敗するか 5 秒を超えると ERROR ログに残りますが、巡回は止まりません。本番の放送は、`PUSHER_APP_KEY` を設定したときだけ Pusher に送られ、それ以外は `log` のままです。
 
 ## CI/CD
 
