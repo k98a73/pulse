@@ -85,8 +85,16 @@ directly in `tests/feature/checks_test.go`. Extend this model if those engine
 semantics change or if the web handlers start sharing more scheduling state
 with it.
 
-**Sync commit:** the spec was last confirmed against code at `e84a1a2`
-(branch `claude/K98-69-daily-uptime-rollup`). Since `550e89a`, the covered
+**Sync commit:** the spec was last confirmed against code at `f384cfe`
+(branch `claude/K98-66-reverb-live-dashboard`, 2026-12-27). Since `e84a1a2`,
+`handlers/pauses/pauses.go` and `models/monitor.go` did not change, and
+`handlers/monitors/monitors.go` changed only in `updateMonitor` (locked re-read
+in a transaction, `CloseIncident` on target change; `is_paused` is still not
+written), so `Apply("update")` still matches. `checks/checks.go` now locks the
+row and writes incidents, but writes no pause or schedule field beyond the
+existing conditional claim (`WHERE is_paused = false AND next_check_at = ?`),
+so it stays outside the model. TLC passed at `f384cfe`. Earlier history: since
+`550e89a`, the covered
 file `handlers/monitors/monitors.go` changed (type and keyword columns, a
 per-team create limit); `models/monitor.go` changed only in constants for
 the other fields, and `handlers/pauses/pauses.go` did not change. Each
