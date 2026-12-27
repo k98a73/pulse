@@ -10,6 +10,7 @@ import (
 
 	"app/handlers/dashboard"
 	"app/handlers/monitors"
+	"app/handlers/notificationchannels"
 	"app/handlers/pauses"
 	"app/handlers/sessions"
 	"app/handlers/teams"
@@ -38,6 +39,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 			Update:  monitors.Update,
 			Destroy: monitors.Destroy,
 		})
+		route.Get("/notification-channels", notificationchannels.Index).Name("notification-channels.index")
+		route.Post("/notification-channels", notificationchannels.Store).Name("notification-channels.store")
+		route.Delete("/notification-channels/{channel}", notificationchannels.Destroy).Name("notification-channels.destroy")
+
 		route.Prefix("/monitors/{monitor}").Name("monitors.").Singleton("pause", routing.Singleton{
 			Store:   pauses.Store,
 			Destroy: pauses.Destroy,

@@ -27,6 +27,8 @@ export BROADCAST_CONNECTION=discard
 export QUEUE_CONNECTION=sync
 export SESSION_DRIVER=database
 export CACHE_STORE=database
+export APP_ENV=local APP_NAME=Pulse                       # APP_ENV defaults to production and makes migrate prompt
+export APP_KEY="base64:$(openssl rand -base64 32)"        # serve and crypt fail without it; generate per run, never reuse .env
 ```
 
 ## Launch
@@ -34,16 +36,27 @@ export CACHE_STORE=database
 ```bash
 # 1. Frontend assets. public/build is gitignored; rebuild if manifest is
 #    missing or your change touched resources/js or resources/css.
-test -f public/build/manifest.json || npm run build
+test -f public/build/manifest.json || { test -d node_modules || npm ci; npm run build; }
 
 # 2. Empty-DB bootstrap: migrate, then seed a team + user.
-go run . migrate                                              # "N migrations ran."
+go run . migrate --force                                      # "N migrations ran." (--force skips the production prompt)
 go run . team:create "Verify Team" --slug verify
 
-# user:create prompts for the password on a TTY. Pipe it through `script`
-# to get a PTY (macOS syntax below; on Linux use
-# `printf 'verify-pass-123\n' | script -qec 'go run . user:create "Verify User" verify@example.com --team verify' /dev/null`).
-printf 'verify-pass-123\n' | script -q /dev/null go run . user:create "Verify User" verify@example.com --team verify
+# user:create prompts for the password on a TTY and fails with "nobody can give one"
+# when stdin is a pipe. Drive a pseudo-terminal instead (works on Linux and macOS):
+#   python3 -I - <<'PY'
+#   import os, pty, time
+#   pid, fd = pty.fork()
+#   if pid == 0: os.execvp("go", ["go", "run", ".", "user:create", "Verify User", "verify@example.com", "--team", "verify"])
+#   buf = b""
+#   while True:
+#       try: data = os.read(fd, 1024)
+#       except OSError: break
+#       if not data: break
+#       buf += data
+#       if b"assword" in buf: os.write(fd, b"verify-pass-123\r"); buf = b""
+#   os.waitpid(pid, 0)
+#   PY
 
 # 3. Serve in the background and record the pid.
 go run . serve --port "$PORT" > "$RUN_DIR/serve.log" 2>&1 &

@@ -190,6 +190,8 @@ jobs:
             CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
             APP_URL: ${{ vars.APP_URL }}
             CLOUD_RUN_SERVICE: pulse
+            PUSHER_APP_KEY: ${{ vars.PUSHER_APP_KEY }}
+            PUSHER_APP_CLUSTER: ${{ vars.PUSHER_APP_CLUSTER }}
         steps:
             - name: Check production variables
               run: |
@@ -226,7 +228,11 @@ jobs:
                   node-version: '22'
                   cache: npm
 
+            # Empty values leave live updates off, so the release builds without Pusher configured.
             - name: Build frontend assets
+              env:
+                  VITE_PUSHER_APP_KEY: ${{ env.PUSHER_APP_KEY }}
+                  VITE_PUSHER_APP_CLUSTER: ${{ env.PUSHER_APP_CLUSTER }}
               run: |
                   npm ci
                   npm run build
@@ -285,6 +291,9 @@ jobs:
             APP_URL: ${{ vars.APP_URL }}
             CLOUD_RUN_SERVICE: pulse
             IMAGE: ${{ needs.build.outputs.image }}
+            PUSHER_APP_ID: ${{ vars.PUSHER_APP_ID }}
+            PUSHER_APP_KEY: ${{ vars.PUSHER_APP_KEY }}
+            PUSHER_APP_CLUSTER: ${{ vars.PUSHER_APP_CLUSTER }}
         steps:
             - uses: actions/checkout@v6.1.0
               with:
@@ -306,12 +315,26 @@ jobs:
                       exit 0
                   fi
 
+                  # Live updates stay off until PUSHER_APP_KEY is set, so the deploy works without Pusher.
+                  broadcast='BROADCAST_CONNECTION=log'
+                  secrets='APP_KEY=pulse-app-key:latest,DATABASE_URL=pulse-database-url:latest,/secrets/supabase-ca.crt=pulse-supabase-ca:latest'
+                  if [[ -n "$PUSHER_APP_KEY" ]]; then
+                      for name in PUSHER_APP_ID PUSHER_APP_CLUSTER; do
+                          if [[ -z "${!name}" ]]; then
+                              echo "::error::PUSHER_APP_KEY is set, so the Actions variable $name must be set too"
+                              exit 1
+                          fi
+                      done
+                      broadcast="BROADCAST_CONNECTION=reverb,REVERB_APP_ID=$PUSHER_APP_ID,REVERB_APP_KEY=$PUSHER_APP_KEY,REVERB_HOST=api-$PUSHER_APP_CLUSTER.pusher.com,REVERB_PORT=443,REVERB_SCHEME=https"
+                      secrets+=',REVERB_APP_SECRET=pulse-pusher-app-secret:latest'
+                  fi
+
                   gcloud run deploy "$CLOUD_RUN_SERVICE" \
                       --project="$GCP_PROJECT_ID" --region="$GCP_REGION" \
                       --image="$IMAGE" --service-account="$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
                       --port=8080 \
-                      --update-secrets='APP_KEY=pulse-app-key:latest,DATABASE_URL=pulse-database-url:latest,/secrets/supabase-ca.crt=pulse-supabase-ca:latest' \
-                      --update-env-vars="APP_ENV=production,APP_DEBUG=false,APP_URL=$APP_URL,LOG_CHANNEL=stderr,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=sync,DB_MAX_CONNECTIONS=3,BROADCAST_CONNECTION=log,REVERB_ENABLED=false" \
+                      --update-secrets="$secrets" \
+                      --update-env-vars="APP_ENV=production,APP_DEBUG=false,APP_URL=$APP_URL,LOG_CHANNEL=stderr,SESSION_DRIVER=database,CACHE_STORE=database,QUEUE_CONNECTION=database,DB_MAX_CONNECTIONS=3,$broadcast,REVERB_ENABLED=false" \
                       --min-instances=0 --max-instances=1 --cpu-throttling \
                       --quiet
 

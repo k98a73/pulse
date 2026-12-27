@@ -61,7 +61,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 チェック結果の保存の前にモニターの行を `FOR UPDATE` でロックするので、同じモニターの判定が並行して走ることはありません。判定に失敗すると、そのチェック結果もロールバックされて残りません。イベントはトランザクションのコミット後に届きます。
 
-連続とみなすのは、間隔の 2 倍 (ただし 1 分未満にはしない) 以内に続き、同じ監視先で行われた失敗だけです。一時停止のあとの失敗や、監視先を変える前の失敗は、連続とみなしません。チェック結果には、確認したときの監視先を `checks.target` に保存しています。`listeners/incidents.go` が、`MonitorDown` と `MonitorRecovered` をモニター ID と障害 ID とともにログに出します。通知の送信はまだ実装していません。
+連続とみなすのは、間隔の 2 倍 (ただし 1 分未満にはしない) 以内に続き、同じ監視先で行われた失敗だけです。一時停止のあとの失敗や、監視先を変える前の失敗は、連続とみなしません。チェック結果には、確認したときの監視先を `checks.target` に保存しています。`listeners/incidents.go` が、`MonitorDown` と `MonitorRecovered` をモニター ID と障害 ID とともにログに出します。`listeners/notifications.go` は、同じ `MonitorDown` / `MonitorRecovered` を受けて、チームの Slack 通知先ごとに `jobs.SendSlackNotification` をキューに積みます。ジョブが Webhook へ POST し、失敗したらキューが再試行します。障害は 1 回しか開かず閉じないので、同じ障害で通知が繰り返されることはありません。
 
 監視先を変えると、進行中の障害は、変更した時刻で閉じます (`checks.CloseIncident`)。新しい監視先が復旧したわけではないので、`MonitorRecovered` は発火しません。新しい監視先が連続 2 回失敗すると、新しい障害ができます。一時停止では障害を閉じず、再開後のチェックに引き継ぎます。
 
@@ -105,21 +105,22 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
 | `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
+| `notification_channels` | `team_id`、`type`、`target` | 通知先。`type` は `slack` のみで、`target` は Slack Incoming Webhook URL。URL は画面に表示しない |
 
 フレームワークの `cache`、`jobs` テーブルも使っています。
 
 ## リアルタイム更新
 
-チェックの結果と、それに伴う障害の開始・解決を保存した後に `MonitorChecked` イベントを送ります（トランザクションのコミット後）。イベントはチームの private チャネル `teams.<team_id>` に届き、ダッシュボードのモニター一覧と詳細は Inertia のライブプロップで再読み込みします。チャネルの認可は `routes/channels.go` で行い、そのチームのメンバーだけが購読できます。`BROADCAST_CONNECTION` が `log` か `discard` のときは、画面の再読み込みが起きないだけで、チェックや画面の表示は通常どおり動きます。
+チェックの結果と、それに伴う障害の開始・解決を保存した後に `MonitorChecked` イベントを送ります（トランザクションのコミット後）。イベントはチームの private チャネル `teams.<team_id>` に届き、ダッシュボードのモニター一覧と詳細は Inertia のライブプロップで再読み込みします。チャネルの認可は `routes/channels.go` で行い、そのチームのメンバーだけが購読できます。`BROADCAST_CONNECTION` が `log` か `discard` のときは、画面の再読み込みが起きないだけで、チェックや画面の表示は通常どおり動きます。本番では `PUSHER_APP_KEY` を設定したときだけ、放送を Pusher の HTTP API に送ります。ブラウザは Pusher の WebSocket で受け取ります。
 
-放送が失敗しても、チェック結果と障害は保存済みなので、巡回は止めません。失敗は `laravel.Report` で報告し、ERROR ログとエラー追跡（Sentry）に出ます。巡回を失敗にすると、同じ巡回で後に続くモニターのチェックと heartbeat が飛ぶためです。障害のリスナーが失敗したときも、チェックと障害は残ります。`db.Transaction` が `AfterCommitError` として報告し、戻り値には含まれません。`QUEUE_CONNECTION=sync` の放送ジョブは 1 回だけ実行され、再試行はされません。通知を送るリスナー（K98-65 以降）を追加するときは、worker を用意したうえで、キューのジョブとして再試行付きで送ります。
+放送が失敗しても、チェック結果と障害は保存済みなので、巡回は止めません。失敗は `laravel.Report` で報告し、ERROR ログとエラー追跡（Sentry）に出ます。巡回を失敗にすると、同じ巡回で後に続くモニターのチェックと heartbeat が飛ぶためです。障害のリスナーが失敗したときも、チェックと障害は残ります。`db.Transaction` が `AfterCommitError` として報告し、戻り値には含まれません。放送は同期で 1 回だけ送り、再試行はしません。通知を送るリスナー（K98-65）は、キューのジョブとして再試行付きで送ります。本番では、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理します。放送（`MonitorChecked`）は `BroadcastNow` でキューを通さず送るため、Pusher を設定した本番でも、ダッシュボードの更新は遅れません。Pusher への送信は 5 秒で打ち切ります（`checks.broadcastTimeout`）。
 
 ## 実装していないもの
 
 次の機能は、コードにまだありません。
 
 - 公開ステータスページ (`/status/<team>`)。ルートがなく、`/status/...` は `404` を返す
-- Slack やメールへの障害の通知。`MonitorDown` / `MonitorRecovered` のリスナーは今はログを出すだけ
+- メールへの障害の通知。Slack への通知は実装済み
 - 日次集計の画面表示。`uptime_daily` にはデータが入るが、読み出す画面はない
 - SSL 証明書の期限チェック
 

@@ -7,6 +7,9 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.ts tsconfig.json ./
 COPY resources ./resources
+# Public Pusher values, read at build time. Empty values turn live updates off.
+ARG VITE_PUSHER_APP_KEY=""
+ARG VITE_PUSHER_APP_CLUSTER=""
 RUN npm run build
 
 # Build the Go binary (CGO-free: modernc.org/sqlite)

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"app/models"
 	"go.laravel.com/broadcast"
@@ -78,6 +79,52 @@ func TestRunDueChecksSurvivesAFailedBroadcast(t *testing.T) {
 		}
 	}
 	client.AssertReported(errReverbDown)
+}
+
+func TestRunDueChecksBroadcastsWithoutTheDatabaseQueue(t *testing.T) {
+	// Given: a due monitor on a healthy endpoint, a database queue, and broadcasts recorded.
+	client := tests.New(t, laraveltest.Env(map[string]string{"QUEUE_CONNECTION": "database"})).FreezeSecond()
+	broadcasts := broadcasttest.New(client)
+	server := serve(t, http.StatusOK, "ok")
+	dueMonitor(client, server.URL)
+
+	// When: the sweep runs.
+	runDueChecks(t, client)
+
+	// Then: the result is published at once rather than queued for the once-a-minute drain.
+	found := broadcasts.Broadcasted[events.MonitorChecked]()
+	if len(found) != 1 || found[0].Queued {
+		t.Fatalf("broadcasts = %+v, want one published immediately", found)
+	}
+}
+
+// stalledConnection stands in for a Pusher server that does not answer until the publish is cancelled.
+type stalledConnection struct{}
+
+func (stalledConnection) Publish(ctx context.Context, _ broadcast.Message) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Minute):
+		return errors.New("publish was never cancelled")
+	}
+}
+
+func TestRunDueChecksGivesUpOnAStalledBroadcast(t *testing.T) {
+	// Given: a due monitor on a healthy endpoint, and a broadcaster that never answers.
+	client := tests.New(t).FreezeSecond()
+	broadcast.From(client.Context()).Fake(stalledConnection{})
+	server := serve(t, http.StatusOK, "ok")
+	monitor := dueMonitor(client, server.URL)
+
+	// When: the sweep runs.
+	// Then: the check is still saved, and the stalled broadcast is reported after a bounded wait.
+	runDueChecks(t, client)
+
+	if found := monitorChecks(t, client, monitor); len(found) != 1 || !found[0].Ok {
+		t.Errorf("expected one ok check for monitor %d, got %+v", monitor.ID, found)
+	}
+	client.AssertReported(context.DeadlineExceeded)
 }
 
 func TestTeamMemberMaySubscribeToTheirTeamChannel(t *testing.T) {

@@ -107,7 +107,10 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 	// Broadcasting after the commit means the reload sees the saved check and incident.
 	// The result is already saved, so a failed broadcast must not fail the sweep or skip its heartbeat.
-	if dispatchErr := event.Dispatch(ctx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok}); dispatchErr != nil {
+	broadcastCtx, cancel := context.WithTimeout(ctx, broadcastTimeout)
+	dispatchErr := event.Dispatch(broadcastCtx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
+	cancel()
+	if dispatchErr != nil {
 		laravel.Report(ctx, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
 	}
 
@@ -200,6 +203,9 @@ func claimSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.T
 // dueChecksBudget leaves room under the HTTP route timeout for the checks already
 // in flight, which may take up to a full requestTimeout each.
 const dueChecksBudget = 150 * time.Second
+
+// broadcastTimeout bounds a publish to Pusher, which is sent at once inside the check run.
+const broadcastTimeout = 5 * time.Second
 
 func budgetExhausted(started time.Time, budget time.Duration) bool {
 	return time.Since(started) >= budget
