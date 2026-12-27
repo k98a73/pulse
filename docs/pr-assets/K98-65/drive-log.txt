@@ -1,0 +1,10 @@
+1 login: open /login
+2 monitors index shows the new Notifications entry
+3 open notifications page via link (empty state)
+4 submit a non-Slack URL; expect validation error and no row
+   listitems after rejected submit: 0 (expected 0)
+5 submit a valid Slack Incoming Webhook URL; expect one row
+6 reload the page (read-only second view); row still listed, URL not rendered
+   webhook secret present in HTML: false (expected false)
+7 delete the channel via dialog; expect empty state
+8 logout
