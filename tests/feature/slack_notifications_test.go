@@ -165,3 +165,11 @@ func TestSendSlackNotificationSkipsAChannelDeletedAfterQueueing(t *testing.T) {
 	}
 	slack.AssertNothingSent()
 }
+
+func TestSendSlackNotificationIsRetriedAfterAFailure(t *testing.T) {
+	options := jobs.SendSlackNotification{}.JobOptions()
+
+	if options.Tries < 2 {
+		t.Fatalf("expected at least 2 attempts, got %d", options.Tries)
+	}
+}

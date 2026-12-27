@@ -3,9 +3,12 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"go.laravel.com/httpclient"
 	"go.laravel.com/model"
+	"go.laravel.com/queue"
 
 	"app/models"
 )
@@ -17,6 +20,11 @@ type SendSlackNotification struct {
 	Text      string
 }
 
+// Slack being briefly unavailable should not lose an incident notification.
+func (SendSlackNotification) JobOptions() queue.Options {
+	return queue.Options{Tries: 3, Backoff: []time.Duration{10 * time.Second, time.Minute}}
+}
+
 func (j SendSlackNotification) Handle(ctx context.Context) error {
 	channels, err := model.Query[models.NotificationChannel]().WhereEq("id", j.ChannelID).Get(ctx)
 	if err != nil {
@@ -26,9 +34,11 @@ func (j SendSlackNotification) Handle(ctx context.Context) error {
 		return nil
 	}
 
-	res, err := httpclient.JSON(map[string]string{"text": j.Text}).Post(ctx, channels[0].Target)
+	target := channels[0].Target
+	res, err := httpclient.JSON(map[string]string{"text": j.Text}).Post(ctx, target)
 	if err != nil {
-		return err
+		// The client error can contain the webhook URL, which is a secret, so it is redacted.
+		return fmt.Errorf("slack webhook request failed: %s", strings.ReplaceAll(err.Error(), target, "<webhook>"))
 	}
 	if res.Failed() {
 		return fmt.Errorf("slack webhook answered with status %d", res.Status)

@@ -2,6 +2,7 @@ package listeners
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.laravel.com/model"
@@ -36,14 +37,16 @@ func notifySlack(ctx context.Context, monitorID int64, format string) error {
 		return err
 	}
 
+	// One failing channel must not stop the others from being notified.
+	var errs []error
 	for _, channel := range channels {
 		if _, err := queue.Dispatch(ctx, jobs.SendSlackNotification{
 			ChannelID: channel.ID,
 			Text:      fmt.Sprintf(format, monitor.Name),
 		}); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
