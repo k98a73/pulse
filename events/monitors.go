@@ -19,6 +19,12 @@ func (e MonitorChecked) BroadcastOn() []broadcast.Channel {
 	return []broadcast.Channel{TeamChannel(e.TeamID)}
 }
 
+// BroadcastNow publishes at once. The database queue drains once a minute, which
+// would delay a dashboard's live update by up to that long.
+func (MonitorChecked) BroadcastNow() bool {
+	return true
+}
+
 // TeamChannel is the private channel a team's dashboards subscribe to. routes/channels.go authorizes it.
 func TeamChannel(teamID int64) broadcast.Channel {
 	return broadcast.Private(fmt.Sprintf("teams.%d", teamID))
