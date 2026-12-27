@@ -145,9 +145,12 @@ func TestSendSlackNotificationReportsAConnectionFailure(t *testing.T) {
 	// When: the job runs.
 	err := jobs.SendSlackNotification{ChannelID: channel.ID, Text: "Down: Production site"}.Handle(client.Context())
 
-	// Then: the job returns the connection error.
+	// Then: the job returns the connection error, without the secret webhook URL.
 	if err == nil {
 		t.Fatal("job succeeded, want a connection error")
+	}
+	if strings.Contains(err.Error(), channel.Target) {
+		t.Fatalf("error leaks the webhook URL: %v", err)
 	}
 }
 

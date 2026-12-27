@@ -586,3 +586,12 @@ Slack の Incoming Webhook 通知を、イベントのリスナーから送っ�
 #### 4. URL の検証で `url.Parse` の `User` を見落とすと、`https://user@hooks.slack.com/...` が通る
 
 `url.Parse` は、ホスト部分だけ見れば正しい値を返すので、ユーザー情報が付いた URL を弾けない。`target.User == nil` を条件に加え、テストに入れた。
+
+## `httpclient.RedactURL()` で、秘密の URL をログやエラーから隠す（K98-65）
+
+- 症状: Slack の Webhook URL は、パスに秘密の値を含む。送信が失敗すると、エラーや trace に URL 全体が残る。
+- 対処: 送信のチェーンに `httpclient.RedactURL()` を挟む。`httpclient.RedactURL().JSON(body).Post(ctx, url)` と書く。ログとエラーには `https://hooks.slack.com` だけが出る。
+- 気づき:
+  - 以前は `err.Error()` の文字列を `strings.ReplaceAll` で書き換えていた。URL の形式が変わると置換が効かなくなるので、framework に任せる方が安全。
+  - `RedactURL` は scheme と host だけを残す。パスやクエリが秘密の URL（Slack、Discord の Webhook など）に使える。
+  - テストでは、接続失敗のエラーに Webhook URL の全体が含まれないことを確かめる。

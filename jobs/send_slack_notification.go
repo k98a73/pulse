@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"go.laravel.com/httpclient"
@@ -35,10 +34,10 @@ func (j SendSlackNotification) Handle(ctx context.Context) error {
 	}
 
 	target := channels[0].Target
-	res, err := httpclient.JSON(map[string]string{"text": j.Text}).Post(ctx, target)
+	// The webhook URL is a secret, so RedactURL keeps it out of debug logs and errors.
+	res, err := httpclient.RedactURL().JSON(map[string]string{"text": j.Text}).Post(ctx, target)
 	if err != nil {
-		// The client error can contain the webhook URL, which is a secret, so it is redacted.
-		return fmt.Errorf("slack webhook request failed: %s", strings.ReplaceAll(err.Error(), target, "<webhook>"))
+		return fmt.Errorf("slack webhook request failed: %w", err)
 	}
 	if res.Failed() {
 		return fmt.Errorf("slack webhook answered with status %d", res.Status)
