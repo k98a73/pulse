@@ -11,7 +11,7 @@ Read this when working on deployment, production configuration, CI, or repositor
 ## Deployment
 
 - Production runs as Cloud Run service `pulse` in `asia-northeast1`, using Supabase PostgreSQL. **Cannot run on Cloudflare Workers.**
-- The container runs startup migrations, the web server, Reverb (when `REVERB_ENABLED` is true), and `queue:work` (when `QUEUE_WORKER_ENABLED` is true, the default). Cloud Scheduler calls the `/cron/*` routes, so no scheduler loop runs in the container. Deploy with `--min-instances=1 --max-instances=1 --no-cpu-throttling` and `QUEUE_CONNECTION=database`: the worker needs CPU between requests, so the service no longer scales to zero, which adds cost. Each saved check dispatches a `MonitorChecked` broadcast job onto the database queue, and with `BROADCAST_CONNECTION=log` it only writes a log line. A failed broadcast is reported (ERROR log plus `laravel.Report`, which reaches Sentry) and does not fail the sweep. The broadcast job has no retry setting and runs once. `SendSlackNotification` retries with `JobOptions` (3 tries, 10 s and 1 min backoff).
+- The container runs startup migrations, the web server, and Reverb (when `REVERB_ENABLED` is true). It runs no queue worker and no scheduler loop. Cloud Scheduler calls the `/cron/*` routes instead, so the service can scale to zero. Deploy with `--min-instances=0 --max-instances=1 --cpu-throttling` (request-based billing) and `QUEUE_CONNECTION=database`. Queued jobs are drained by `POST /cron/queue-work`, which Cloud Scheduler calls every minute. Each saved check dispatches a `MonitorChecked` broadcast job onto the database queue, and with `BROADCAST_CONNECTION=log` it only writes a log line. A failed broadcast is reported (ERROR log plus `laravel.Report`, which reaches Sentry) and does not fail the sweep. The broadcast job has no retry setting and runs once. `SendSlackNotification` retries with `JobOptions` (3 tries, 10 s and 1 min backoff).
 - CI runs on pull requests and on pushes to `main` only; other branch pushes do not trigger it. A newer push to a PR cancels its running CI. When a change touches only `docs/`, `.claude/`, `.agents/`, `pstack/`, `.vscode/`, top-level `*.md`, `LICENSE` or the PR template, the Go, frontend and deploy jobs are skipped; Betterleaks still scans every PR. `main` requires a pull request (no approvals) and the `Detect changes`, `Betterleaks`, `Go` and `Frontend` checks, for admins too; a skipped job counts as passing. Renaming one of these jobs also requires updating the branch protection.
 - Pushes to `main` run the CI `build` job beside the Go and frontend jobs. It builds the binary and assets on the runner (Go build cache via `actions/cache`), packages them with the Dockerfile by replacing its `app` and `assets` stages (`--build-context`), and pushes the image to Artifact Registry. When all three pass, the `deploy` job deploys that image to Cloud Run and checks `https://pulse.k98a73.com/up`. An image pushed by a run whose tests fail stays in the registry undeployed.
 - `docker build .` still builds everything from source. A build flag or Node version changed in the Dockerfile must also be changed in the `build` job.
@@ -48,6 +48,7 @@ Production has no in-container scheduler. Two Cloud Scheduler HTTP jobs call the
 | --- | --- | --- | --- |
 | `POST /cron/check-runs` | `pulse-due-checks` | `* * * * *` (UTC) | Runs every monitor whose `next_check_at` is due (at most 150 s of starts per call), then pings the scheduler heartbeat on success. |
 | `POST /cron/uptime-rollups` | `pulse-uptime-rollups` | `5 0 * * *` (UTC) | Rolls up uptime per day and prunes checks older than 90 days (same as `commands/schedule.go`). |
+| `POST /cron/queue-work` | `pulse-queue-work` | `* * * * *` (UTC) | Runs queued jobs (database queue) until the queue is empty or 50 s pass, so runs do not overlap. |
 
 Behavior to know:
 
@@ -79,15 +80,21 @@ Scheduler jobs are created before the merge in a paused state. The old revision 
      --schedule='5 0 * * *' --time-zone=Etc/UTC \
      --uri=https://pulse.k98a73.com/cron/uptime-rollups --http-method=POST \
      --headers="Authorization=Bearer ${CRON_TOKEN}" --attempt-deadline=300s
+   gcloud scheduler jobs create http pulse-queue-work --project=<gcp-project-id> --location=asia-northeast1 \
+     --schedule='* * * * *' --time-zone=Etc/UTC \
+     --uri=https://pulse.k98a73.com/cron/queue-work --http-method=POST \
+     --headers="Authorization=Bearer ${CRON_TOKEN}" --attempt-deadline=120s
    gcloud scheduler jobs pause pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    gcloud scheduler jobs pause pulse-uptime-rollups --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs pause pulse-queue-work --project=<gcp-project-id> --location=asia-northeast1
    unset CRON_TOKEN
    ```
-3. **Merge to `main`.** CI deploys the image with `--min-instances=1 --no-cpu-throttling` and `QUEUE_CONNECTION=database`. Checks are not run until step 4.
-4. **Immediately after the deploy**, resume both jobs, trigger the due-checks job by hand, and confirm the result:
+3. **Merge to `main`.** CI deploys the image with `--min-instances=0 --cpu-throttling` and `QUEUE_CONNECTION=database`. Checks are not run until step 4.
+4. **Immediately after the deploy**, resume the three jobs, trigger the due-checks job by hand, and confirm the result:
    ```sh
    gcloud scheduler jobs resume pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    gcloud scheduler jobs resume pulse-uptime-rollups --project=<gcp-project-id> --location=asia-northeast1
+   gcloud scheduler jobs resume pulse-queue-work --project=<gcp-project-id> --location=asia-northeast1
    gcloud scheduler jobs run pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    gcloud scheduler jobs describe pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    ```
@@ -100,8 +107,8 @@ Not verified: the maximum `--attempt-deadline` for HTTP targets (the reference g
 
 ### Rollback
 
-1. Pause both jobs: `gcloud scheduler jobs pause pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1` and the same for `pulse-uptime-rollups`.
-2. Send all traffic to the previous revision (the one deployed before the queue worker was added, which had `min=0`, `cpu-throttling`, and `QUEUE_CONNECTION=sync`): `gcloud run services update-traffic pulse --project=<gcp-project-id> --region=asia-northeast1 --to-revisions=<previous-revision>=100`. The reference confirms the `REVISION-NAME=PERCENTAGE` form. How to list the previous revision's name is not verified: check the Cloud Console, or `gcloud run revisions list` (not checked against the reference).
+1. Pause the jobs: `gcloud scheduler jobs pause pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1`, and the same for `pulse-uptime-rollups` and `pulse-queue-work`.
+2. Send all traffic to the previous revision (the one deployed before this change, which had `QUEUE_CONNECTION=sync` and no `/cron/queue-work` route): `gcloud run services update-traffic pulse --project=<gcp-project-id> --region=asia-northeast1 --to-revisions=<previous-revision>=100`. The reference confirms the `REVISION-NAME=PERCENTAGE` form. How to list the previous revision's name is not verified: check the Cloud Console, or `gcloud run revisions list` (not checked against the reference).
 3. Revert the commit on `main` so the next CI deploy does not roll the service forward again. Re-enable the queue Healthchecks check. Resume the jobs only once the code with the routes is back.
 
 The claim before each probe keeps the two sides from double-storing checks during the switch, so running the old revision and the jobs together for a short time is safe.

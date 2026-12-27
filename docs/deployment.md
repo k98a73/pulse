@@ -7,7 +7,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 実行環境 | Cloud Run のサービス 1 つ。`min-instances=0`、`max-instances=1`、CPU のスロットリング有効。リクエストがないときは 0 台まで縮む |
-| キュー | `QUEUE_CONNECTION=database`。同じコンテナで `queue:work` を常駐させる（`QUEUE_WORKER_ENABLED`） |
+| キュー | `QUEUE_CONNECTION=database`。Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（常駐の worker はない） |
 | 定期処理 | Cloud Scheduler が `/cron/*` を HTTP で呼ぶ |
 
 共通の構成は次のとおりです。
@@ -16,9 +16,7 @@
 - **起動処理**: コンテナの `docker-entrypoint.sh` が、先に `migrate --force` を実行してから `serve` を起動する
 - **秘密の値**: `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
 
-キューは `database` に積み、`docker-entrypoint.sh` が `serve` と並べて `queue:work` を起動します。worker が処理を続けるため、Cloud Run は `--min-instances=1 --no-cpu-throttling` で動かします（CPU を常時使えるようにするため、費用が増えます）。`max-instances=1` なので worker は 1 つだけ動きます。通知の送信は、失敗時に再試行されます（`SendSlackNotification` の `JobOptions`）。放送ジョブも同じキューを通ります。本番の放送は `log` のままです。
-
-停止時、Cloud Run が worker に SIGTERM を渡すかは、この構成では確認していません。`QUEUE_WORKER_ENABLED=false` にすると worker は起動しません。
+キューは `database` に積みます。常駐の worker は持たず、Cloud Scheduler が毎分 `POST /cron/queue-work` を呼び、キューが空になるまで（最大 50 秒）ジョブを処理します。キューは普段空なので、呼び出しはすぐ終わり、費用はほぼかかりません（Cloud Run は `min-instances=0`、CPU のスロットリングのままです）。通知の再試行は、この巡回の間隔（約 1 分）に従います。`SendSlackNotification` の `JobOptions` で、失敗時は 3 回まで再試行します。放送ジョブも同じキューを通りますが、再試行の設定はありません。本番の放送は `log` のままです。
 
 ## CI/CD
 

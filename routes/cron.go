@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/routing"
 
 	"app/handlers/checkruns"
+	"app/handlers/queuework"
 	"app/handlers/uptimerollups"
 	"app/middleware"
 )
@@ -21,5 +22,6 @@ func Cron(route *routing.Router, cfg *config.Config) {
 	route.Prefix("/cron").Middleware(middleware.RequireCronToken{}).Timeout(cronTimeout).Group(func(route *routing.Router) {
 		route.Post("/check-runs", checkruns.Store)
 		route.Post("/uptime-rollups", uptimerollups.Store)
+		route.Post("/queue-work", queuework.Store)
 	})
 }

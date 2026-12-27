@@ -14,7 +14,6 @@
 | `CRON_TOKEN` | 任意 | 空 | `/cron/*` を呼ぶための Bearer トークン。空のときはすべて `401` になる |
 | `HEALTHCHECKS_SCHEDULER_PING_URL` | 任意 | 空 | 定期チェックが成功したときに ping する Healthchecks の URL。空なら ping しない |
 | `HEALTHCHECKS_QUEUE_PING_URL` | 任意 | 空 | キューの生存確認に ping する URL。空なら ping しない |
-| `QUEUE_WORKER_ENABLED` | 任意 | `true` | `true` のとき、コンテナの起動時に `queue:work` を常駐させる（本番の Docker イメージ向け） |
 | `SENTRY_DSN` | 任意 | 空 | エラーを Sentry に送る。空なら送らない |
 
 `CRON_TOKEN` は、本番では Secret Manager などで管理します。空のままだと、外部から `/cron/*` を叩く経路が閉じた状態になります。
@@ -49,7 +48,7 @@
 本番の設定は CI の deploy ジョブで決まります。主な値は次のとおりです。詳しくは [デプロイと運用](deployment.md) を参照してください。
 
 - `APP_ENV=production`、`APP_DEBUG=false`
-- `QUEUE_CONNECTION=database`、`QUEUE_WORKER_ENABLED=true`: キューは DB に積み、同じコンテナの `queue:work` が処理する（K98-65 で追加）
+- `QUEUE_CONNECTION=database`: キューは DB に積み、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（K98-65 で追加）
 - `BROADCAST_CONNECTION=log`、`REVERB_ENABLED=false`: 放送は本番では無効（チェックごとに log へ 1 行出ます）
 - `SESSION_DRIVER=database`、`CACHE_STORE=database`、`DB_MAX_CONNECTIONS=3`
 - `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
