@@ -6,4 +6,6 @@ var All = []laravel.Listener{
 	laravel.Listen(HandleExample),
 	laravel.Listen(LogMonitorDown),
 	laravel.Listen(LogMonitorRecovered),
+	laravel.Listen(NotifySlackMonitorDown),
+	laravel.Listen(NotifySlackMonitorRecovered),
 }

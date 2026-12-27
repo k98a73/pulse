@@ -39,7 +39,12 @@ export default function Index({ monitors }: Props) {
             <main className="mx-auto w-full max-w-3xl">
                 <div className="mb-6 flex items-center justify-between">
                     <h1 className="text-lg font-medium">Monitors</h1>
-                    <Button render={<Link href="/monitors/create" />}>New monitor</Button>
+                    <div className="flex gap-2">
+                        <Button variant="outline" render={<Link href="/notification-channels" />}>
+                            Notifications
+                        </Button>
+                        <Button render={<Link href="/monitors/create" />}>New monitor</Button>
+                    </div>
                 </div>
 
                 {monitors.length === 0 ? (

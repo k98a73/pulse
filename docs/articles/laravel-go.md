@@ -558,3 +558,31 @@ v0.4.0 で `factory.For` の引数順が `For(name, parent)` から `For(parent,
   - 実 Reverb の接続失敗は `*net.OpError` で、`AssertReported` の `errors.Is` では照合できない。sentinel を返す fake が要る。
   - framework の logger は、テストで `slog.SetDefault` を差し替えても捕まえられない。ログの中身を見るテストは書かず、Report の有無で確かめる。
   - worker で動かすジョブの失敗は `ReportFailure` 経由で報告される。`sync` のときは、呼び出し元の責任になる。
+
+## 通知の送信は、リスナーからキューのジョブに渡し、Webhook の URL は実行時に読む（K98-65）
+
+Slack の Incoming Webhook 通知を、イベントのリスナーから送った記録。
+
+### 良かった点
+
+- `laravel.Listen(fn)` にイベントの型を渡すだけで、リスナーを登録できる。`listeners/listeners.go` に 2 行足すだけ
+- `queue.Dispatch(ctx, job)` で、ジョブの値をそのまま渡せる。`queuetest.New(client)` で、ジョブの値を型付きで検証できる (`AssertPushed[jobs.SendSlackNotification](func(job queuetest.Job[...]) bool {...})`)
+- `httpclienttest.New(client).Respond(url, httpclienttest.FailedConnection())` で、接続失敗を再現できる
+
+### 詰まった点・ハマりポイント
+
+#### 1. パッケージ関数の `httpclient.Post` は、JSON を付けられない
+
+`httpclient.Post(ctx, url)` は `(*Response, error)` を返し、ボディを付ける手段がない。ボディを付けるには、`httpclient.JSON(body).Post(ctx, url)` のように、先頭にパッケージ関数の `JSON` を置いて連鎖させる。ドキュメントの「Chain JSON, Form, Body, or BodyFile first」は、この書き方を指していた。`PostJSON[T]` は、レスポンスを JSON で受け取るための関数で、送信用ではない。
+
+#### 2. ジョブの引数に Webhook の URL を入れない
+
+ジョブのペイロードは、キューの DB に平文で残る。Slack の Webhook URL は秘密なので、`ChannelID` だけを渡し、`Handle` の中でチャネルを読み直した。チャネルが通知の直前に削除されていたら、何もせず成功にする。
+
+#### 3. 一覧のレスポンスから秘密の値を外すには、モデルの JSON タグを `json:"-"` にする
+
+`NotificationChannel.Target` を `json:"-"` にして、Inertia の props に URL が載らないようにした。テストでは `AssertPropMissing("channels.0.target")` で確かめた。
+
+#### 4. URL の検証で `url.Parse` の `User` を見落とすと、`https://user@hooks.slack.com/...` が通る
+
+`url.Parse` は、ホスト部分だけ見れば正しい値を返すので、ユーザー情報が付いた URL を弾けない。`target.User == nil` を条件に加え、テストに入れた。

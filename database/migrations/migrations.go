@@ -14,4 +14,5 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000008_add_checked_at_index_to_checks_table", Run: addCheckedAtIndexToChecksTable},
 	{Name: "0001_01_01_000009_create_incidents_table", Run: createIncidentsTable},
 	{Name: "0001_01_01_000010_add_target_to_checks_table", Run: addTargetToChecksTable},
+	{Name: "0001_01_01_000011_create_notification_channels_table", Run: createNotificationChannelsTable},
 }
