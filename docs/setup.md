@@ -127,6 +127,24 @@ DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable \
   go test ./tests/feature -run 'RollUp|RunDueChecks|Cron|Incident|Streak' -count=1
 ```
 
+## ローカルで Reverb を使う
+
+ダッシュボードのリアルタイム更新は、Reverb を起動したときだけ動きます。`.env` で次の値を設定し、別のターミナルで Reverb を起動します。
+
+```ini
+BROADCAST_CONNECTION=reverb
+REVERB_APP_ID=local-app
+REVERB_APP_KEY=local-key
+REVERB_APP_SECRET=local-secret
+VITE_REVERB_APP_KEY="${REVERB_APP_KEY}"
+```
+
+```sh
+go run . reverb:start
+```
+
+`npm run dev` は Reverb を起動しません。`VITE_REVERB_APP_KEY` は Vite のビルド時に読むので、値を変えたら `npm run dev` を再起動します。
+
 ## ローカルでチェックを定期実行する (未確認)
 
 `npm run dev` はサーバー、キュー、Vite を起動しますが、モニターのチェックを定期的に実行する `schedule:work` は含みません。チェックを回す場合は、別のターミナルで次のコマンドを実行します。

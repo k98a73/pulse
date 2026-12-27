@@ -42,6 +42,8 @@ Model checking completed. No error has been found.
 The depth of the complete state graph search is 5.
 ```
 
+2026-12-27 に HEAD `f384cfe` で再実行しました。結果は上と同じ (97 生成、32 種類、深さ 5、エラーなし)。同じ日に、更新が `is_paused` を `FALSE` で書く版も確かめ、`PauseResumeSticks` の違反を確認しました (`Apply("update")` を書き換えた一時的な複製で実施)。
+
 感度確認: 更新が `is_paused` を、リクエスト開始時に読んだ古い値で書き戻す版 (`MonitorPauseStaleUpdate.tla`)。
 
 ```

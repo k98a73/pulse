@@ -1,6 +1,8 @@
 package routes
 
 import (
+	"strconv"
+
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
@@ -8,7 +10,7 @@ import (
 )
 
 func Channels(channel *routing.Channels) {
-	channel.Private("example-channel", func(_ *web.Request, _ *models.User) (bool, error) {
-		return true, nil
+	channel.Private("teams.{team}", func(r *web.Request, user *models.User) (bool, error) {
+		return strconv.FormatInt(user.TeamID, 10) == r.PathValue("team"), nil
 	})
 }

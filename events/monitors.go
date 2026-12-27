@@ -1,5 +1,29 @@
 package events
 
+import (
+	"fmt"
+
+	"go.laravel.com/broadcast"
+)
+
+// MonitorChecked tells a team's dashboards that a monitor has a new check result.
+// It is dispatched after the check and any incident change are committed, so a
+// reload triggered by it shows the incident too.
+type MonitorChecked struct {
+	MonitorID int64 `json:"monitor_id"`
+	TeamID    int64 `json:"-"`
+	Ok        bool  `json:"ok"`
+}
+
+func (e MonitorChecked) BroadcastOn() []broadcast.Channel {
+	return []broadcast.Channel{TeamChannel(e.TeamID)}
+}
+
+// TeamChannel is the private channel a team's dashboards subscribe to. routes/channels.go authorizes it.
+func TeamChannel(teamID int64) broadcast.Channel {
+	return broadcast.Private(fmt.Sprintf("teams.%d", teamID))
+}
+
 // MonitorDown is dispatched when a monitor's incident opens.
 type MonitorDown struct {
 	MonitorID  int64

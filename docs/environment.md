@@ -41,7 +41,7 @@
 - ファイル: `FILESYSTEM_DISK`、`AWS_*`
 - SMS と Slack: `SMS_*`、`TELNYX_*`、`SLACK_*`
 
-メール、SMS、Slack、Redis、放送は、この時点ではアプリの機能として使っていません。[プロダクトの計画](agents/product.md) に含まれる予定です。
+放送（Reverb）は、チェック結果ごとに `MonitorChecked` を送るときに使います。`BROADCAST_CONNECTION=log` のときは購読を拒否するだけで、チェックは動きます。メール、SMS、Slack、Redis は、この時点ではアプリの機能として使っていません。[プロダクトの計画](agents/product.md) に含まれる予定です。
 
 ## 本番で変える値
 
@@ -49,6 +49,6 @@
 
 - `APP_ENV=production`、`APP_DEBUG=false`
 - `QUEUE_CONNECTION=sync`: キューの worker は持たない
-- `BROADCAST_CONNECTION=log`、`REVERB_ENABLED=false`: 放送は本番では無効
+- `BROADCAST_CONNECTION=log`、`REVERB_ENABLED=false`: 放送は本番では無効（チェックごとに log へ 1 行出ます）
 - `SESSION_DRIVER=database`、`CACHE_STORE=database`、`DB_MAX_CONNECTIONS=3`
 - `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
