@@ -587,6 +587,16 @@ Slack の Incoming Webhook 通知を、イベントのリスナーから送っ�
 
 `url.Parse` は、ホスト部分だけ見れば正しい値を返すので、ユーザー情報が付いた URL を弾けない。`target.User == nil` を条件に加え、テストに入れた。
 
+## Reverb ドライバは Pusher の HTTP API にそのまま送れる（K98-66 の後続）
+
+- 症状: 本番のライブ更新を Pusher で有効にしたい。Reverb 専用だと思っていた。
+- 確認したこと（v0.4.0 のソース）: `broadcast.Reverb.Publish` は `POST {URL}/apps/{AppID}/events` に、`auth_key`、`auth_timestamp`、`auth_version`、`body_md5`、`auth_signature` を付けて送る。署名は `POST\n/apps/{id}/events\n` と、キー順に並べたクエリの HMAC-SHA256。チャネル認可の応答は `{"auth": "key:sig"}` で、Pusher のクライアントがそのまま使える。Pusher の HTTP API 仕様（`api-<cluster>.pusher.com`、100 チャネルまで、data は 10 KB まで）と一致した。
+- 対処: `REVERB_HOST=api-<cluster>.pusher.com`、`REVERB_PORT=443`、`REVERB_SCHEME=https` と Pusher の app ID、key、secret を設定する。`BROADCAST_CONNECTION=reverb` のままで送り先が変わる。`tests/feature/pusher_broadcast_test.go` は、偽の Pusher サーバーに送って、パスと署名を仕様どおりに確かめる。
+- 気づき:
+  - サーバーの送信と、ブラウザの接続先は別。Pusher の WebSocket は `ws-<cluster>.pusher.com` で、放送 API のホストとは違う。echo-react の `pusher` プリセットは cluster から WebSocket のホストを組み立てるので、フロントは `VITE_PUSHER_APP_KEY` と `VITE_PUSHER_APP_CLUSTER` で選ぶ。Reverb 用のプリセットに Pusher のホストを入れる方法もあるが、cluster を使う公式の経路を選んだ。
+  - `Reverb.Validate` は app ID を ASCII の英数字、`_`、`-` に制限する。Pusher の app ID は数字なので問題ない。
+  - Pusher の app secret は、`REVERB_APP_SECRET` として Secret Manager から Cloud Run に渡す。CI は、Pusher の変数が空のときは secret を参照しないようにした。参照先の secret がないと `gcloud run deploy` が失敗するため。
+
 ## `httpclient.RedactURL()` で、秘密の URL をログやエラーから隠す（K98-65）
 
 - 症状: Slack の Webhook URL は、パスに秘密の値を含む。送信が失敗すると、エラーや trace に URL 全体が残る。

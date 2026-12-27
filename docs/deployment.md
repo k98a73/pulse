@@ -9,14 +9,15 @@
 | 実行環境 | Cloud Run のサービス 1 つ。`min-instances=0`、`max-instances=1`、CPU のスロットリング有効。リクエストがないときは 0 台まで縮む |
 | キュー | `QUEUE_CONNECTION=database`。Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（常駐の worker はない） |
 | 定期処理 | Cloud Scheduler が `/cron/*` を HTTP で呼ぶ |
+| 放送 | 既定は `BROADCAST_CONNECTION=log` (無効)。GitHub の production 変数 `PUSHER_APP_KEY` を設定すると Pusher に送る。手順は [運用資料](agents/operations.md) |
 
 共通の構成は次のとおりです。
 
 - **データベース**: PostgreSQL (本番は Supabase)
 - **起動処理**: コンテナの `docker-entrypoint.sh` が、先に `migrate --force` を実行してから `serve` を起動する
-- **秘密の値**: `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
+- **秘密の値**: `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む。Pusher を使うときは、Pusher の app secret も Secret Manager (`pulse-pusher-app-secret`) から読む
 
-キューは `database` に積みます。常駐の worker は持たず、Cloud Scheduler が毎分 `POST /cron/queue-work` を呼び、キューが空になるまで（最大 50 秒）ジョブを処理します。キューは普段空なので、呼び出しはすぐ終わり、費用はほぼかかりません（Cloud Run は `min-instances=0`、CPU のスロットリングのままです）。通知の再試行は、この巡回の間隔（約 1 分）に従います。`SendSlackNotification` の `JobOptions` で、失敗時は 3 回まで再試行します。放送ジョブも同じキューを通りますが、再試行の設定はありません。本番の放送は `log` のままです。
+キューは `database` に積みます。常駐の worker は持たず、Cloud Scheduler が毎分 `POST /cron/queue-work` を呼び、キューが空になるまで（最大 50 秒）ジョブを処理します。キューは普段空なので、呼び出しはすぐ終わり、費用はほぼかかりません（Cloud Run は `min-instances=0`、CPU のスロットリングのままです）。通知の再試行は、この巡回の間隔（約 1 分）に従います。`SendSlackNotification` の `JobOptions` で、失敗時は 3 回まで再試行します。放送もこのキューを通るため、ダッシュボードのリアルタイム更新は次の巡回まで（約 1 分）遅れます。巡回を待たずに送るかは未決めです（イベントに `BroadcastNow` を付けると、キューを通らずに送れます）。放送ジョブには再試行の設定がなく、Pusher への送信が失敗すると ERROR ログに残ります。本番の放送は、`PUSHER_APP_KEY` を設定したときだけ Pusher に送られ、それ以外は `log` のままです。
 
 ## CI/CD
 

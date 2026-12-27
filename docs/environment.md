@@ -34,21 +34,24 @@
 - キャッシュ: `CACHE_STORE`、`DB_CACHE_*`
 - キュー: `QUEUE_CONNECTION`、`DB_QUEUE_*`、`REDIS_QUEUE_*`、`SQS_*`
 - Redis: `REDIS_URL`、`REDIS_DB`、`REDIS_CACHE_DB`
-- 放送 (WebSocket): `BROADCAST_CONNECTION`、`REVERB_*`、`VITE_REVERB_*`
+- 放送 (WebSocket): `BROADCAST_CONNECTION`、`REVERB_*`、`VITE_REVERB_*`、`VITE_PUSHER_APP_KEY`、`VITE_PUSHER_APP_CLUSTER`
 - Inertia: `INERTIA_SSR`
 - パスワードのハッシュ: `BCRYPT_ROUNDS`
 - メール: `MAIL_MAILER`、`MAIL_FROM_*`、`RESEND_API_KEY`
 - ファイル: `FILESYSTEM_DISK`、`AWS_*`
 - SMS と Slack: `SMS_*`、`TELNYX_*`、`SLACK_*`
 
-放送（Reverb）は、チェック結果ごとに `MonitorChecked` を送るときに使います。`BROADCAST_CONNECTION=log` のときは購読を拒否するだけで、チェックは動きます。メール、SMS、Slack、Redis は、この時点ではアプリの機能として使っていません。[プロダクトの計画](agents/product.md) に含まれる予定です。
+放送は、チェック結果ごとに `MonitorChecked` を送るときに使います。ローカルでは Reverb に送ります。本番では Pusher の HTTP API に送り、ブラウザは Pusher の WebSocket で受け取ります。`BROADCAST_CONNECTION=log` のときは購読を拒否するだけで、チェックは動きます。メール、SMS、Redis は、この時点ではアプリの機能として使っていません。Slack は、通知先の Incoming Webhook URL をアプリで登録して使います（環境変数は使いません）。[プロダクトの計画](agents/product.md) に含まれる予定です。
+
+本番の Pusher は、GitHub の `production` 環境の変数 `PUSHER_APP_ID`、`PUSHER_APP_KEY`、`PUSHER_APP_CLUSTER` で設定します。`PUSHER_APP_KEY` を空のままにすると、本番の放送は無効のままです。`PUSHER_APP_KEY` を設定すると、deploy ジョブは `REVERB_HOST=api-<cluster>.pusher.com`、`REVERB_PORT=443`、`REVERB_SCHEME=https` などを Cloud Run に設定し、秘密の値 `REVERB_APP_SECRET` を Secret Manager の `pulse-pusher-app-secret` から読みます。フロントには `VITE_PUSHER_APP_KEY` と `VITE_PUSHER_APP_CLUSTER` をビルド時に渡します（値を変えたら再ビルドが必要です）。手順は [運用資料](agents/operations.md) の「Pusher live updates」を参照してください。
 
 ## 本番で変える値
 
 本番の設定は CI の deploy ジョブで決まります。主な値は次のとおりです。詳しくは [デプロイと運用](deployment.md) を参照してください。
 
 - `APP_ENV=production`、`APP_DEBUG=false`
-- `QUEUE_CONNECTION=database`: キューは DB に積み、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（K98-65 で追加）
-- `BROADCAST_CONNECTION=log`、`REVERB_ENABLED=false`: 放送は本番では無効（チェックごとに log へ 1 行出ます）
+- `QUEUE_CONNECTION=database`: キューは DB に積み、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理する（K98-65 で追加）。放送もこのキューを通るので、リアルタイム更新は次の巡回まで遅れる
+- `REVERB_ENABLED=false`: コンテナ内で Reverb は起動しない
+- `BROADCAST_CONNECTION`: `PUSHER_APP_KEY` があれば `reverb`（Pusher に送る）、なければ `log`（放送は無効で、チェックごとに log へ 1 行出ます）
 - `SESSION_DRIVER=database`、`CACHE_STORE=database`、`DB_MAX_CONNECTIONS=3`
 - `APP_KEY`、`DATABASE_URL`、CA 証明書は Secret Manager から読む
