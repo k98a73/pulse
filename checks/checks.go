@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -114,7 +116,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	dispatchErr := event.Dispatch(broadcastCtx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
 	cancel()
 	if dispatchErr != nil {
-		broadcasts.add(fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
+		broadcasts.add(monitor.ID, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
 	}
 
 	return nil
@@ -214,31 +216,50 @@ func budgetExhausted(started time.Time, budget time.Duration) bool {
 	return time.Since(started) >= budget
 }
 
+// maxListedMonitorIDs caps how many failed monitor IDs the sweep report lists.
+const maxListedMonitorIDs = 20
+
 // broadcastFailures collects the failed broadcasts of one sweep. Monitors run in
 // parallel, so the count is locked, and the sweep reports a single error for all of them.
+// The listed IDs are the smallest ones, so the report does not depend on run order.
 type broadcastFailures struct {
-	mu    sync.Mutex
-	count int
-	first error
+	mu         sync.Mutex
+	count      int
+	first      error
+	monitorIDs []int64
 }
 
-func (f *broadcastFailures) add(err error) {
+func (f *broadcastFailures) add(monitorID int64, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.count == 0 {
 		f.first = err
 	}
 	f.count++
+	f.monitorIDs = append(f.monitorIDs, monitorID)
+	sort.Slice(f.monitorIDs, func(i, j int) bool { return f.monitorIDs[i] < f.monitorIDs[j] })
+	if len(f.monitorIDs) > maxListedMonitorIDs {
+		f.monitorIDs = f.monitorIDs[:maxListedMonitorIDs]
+	}
 }
 
 // reportError returns nil when every broadcast went out, otherwise one error that
-// counts the failures and wraps the first.
+// counts the failures, lists their monitor IDs, and wraps the first.
 func (f *broadcastFailures) reportError() error {
 	if f.count == 0 {
 		return nil
 	}
 
-	return fmt.Errorf("%d broadcast(s) of this sweep's checks failed, the first: %w", f.count, f.first)
+	ids := make([]string, len(f.monitorIDs))
+	for i, id := range f.monitorIDs {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	listed := strings.Join(ids, ", ")
+	if omitted := f.count - len(f.monitorIDs); omitted > 0 {
+		listed += fmt.Sprintf(" ほか %d 件", omitted)
+	}
+
+	return fmt.Errorf("%d broadcast(s) of this sweep's checks failed (monitors: %s), the first: %w", f.count, listed, f.first)
 }
 
 func (f *broadcastFailures) report(ctx context.Context) {
