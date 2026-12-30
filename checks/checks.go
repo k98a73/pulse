@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
@@ -113,8 +115,15 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	// Broadcasting after the commit means the reload sees the saved check and incident.
 	// The result is already saved, so a failed broadcast must not fail the sweep or skip its heartbeat.
 	broadcastCtx, cancel := context.WithTimeout(ctx, broadcastTimeout)
+	broadcastStarted := time.Now()
 	dispatchErr := event.Dispatch(broadcastCtx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
 	cancel()
+	slog.InfoContext(ctx, "Monitor check broadcast finished",
+		"monitor_id", monitor.ID,
+		"duration_ms", time.Since(broadcastStarted).Milliseconds(),
+		"succeeded", dispatchErr == nil,
+		"connection", config.From(ctx).Broadcasting.Connection,
+	)
 	if dispatchErr != nil {
 		broadcasts.add(monitor.ID, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
 	}
@@ -209,7 +218,8 @@ func claimSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.T
 // in flight, which may take up to a full requestTimeout each.
 const dueChecksBudget = 150 * time.Second
 
-// broadcastTimeout bounds a publish to Pusher, which is sent at once inside the check run.
+// broadcastTimeout bounds a publish that ignores its own timeout, so one stalled connection cannot hold the sweep.
+// Reverb's 2s timeout (bootstrap/app.go) ends first, so this only matters for other connections.
 const broadcastTimeout = 5 * time.Second
 
 func budgetExhausted(started time.Time, budget time.Duration) bool {

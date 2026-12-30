@@ -30,6 +30,8 @@ import (
 	"app/services"
 )
 
+const reverbPublishTimeout = 2 * time.Second
+
 func Options() laravel.Options {
 	return laravel.Options{
 		Routes: laravel.Routes{
@@ -48,6 +50,11 @@ func Options() laravel.Options {
 				ErrorPage:      "Error",
 				EncryptHistory: true,
 			})
+		},
+		Configure: func(cfg *config.Config, _ *config.Env) {
+			connection := cfg.Broadcasting.Connections["reverb"]
+			connection.Timeout = reverbPublishTimeout
+			cfg.Broadcasting.Connections["reverb"] = connection
 		},
 		Views: resources.Views,
 

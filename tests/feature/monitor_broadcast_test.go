@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"app/models"
 	"go.laravel.com/broadcast"
 	"go.laravel.com/broadcasttest"
+	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 
 	"app/database/factories"
@@ -156,6 +160,58 @@ func TestRunDueChecksGivesUpOnAStalledBroadcast(t *testing.T) {
 		t.Errorf("expected one ok check for monitor %d, got %+v", monitor.ID, found)
 	}
 	client.AssertReported(context.DeadlineExceeded)
+}
+
+func TestRunDueChecksEndsOnTimeWhenReverbIsUnresponsive(t *testing.T) {
+	// Given: a due monitor on a healthy endpoint, and a Reverb server that accepts a publish and never answers.
+	release := make(chan struct{})
+	reverb := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(reverb.Close)
+	t.Cleanup(func() { close(release) })
+	port := reverb.Listener.Addr().(*net.TCPAddr).Port
+
+	client := tests.New(t, laraveltest.Env(map[string]string{
+		"BROADCAST_CONNECTION": "reverb",
+		"REVERB_APP_ID":        "test-app",
+		"REVERB_APP_KEY":       "test-key",
+		"REVERB_APP_SECRET":    "test-secret",
+		"REVERB_HOST":          "127.0.0.1",
+		"REVERB_PORT":          strconv.Itoa(port),
+		"REVERB_SCHEME":        "http",
+	})).FreezeSecond()
+	server := serve(t, http.StatusOK, "ok")
+	monitor := dueMonitor(client, server.URL)
+
+	// When: the sweep runs.
+	// Then: it ends after the publish timeout, not the framework default, and the check is still saved.
+	started := time.Now()
+	runDueChecks(t, client)
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
+		t.Errorf("sweep took %s, want it to end at the 2s publish timeout", elapsed)
+	}
+
+	if found := monitorChecks(t, client, monitor); len(found) != 1 || !found[0].Ok {
+		t.Errorf("expected one ok check for monitor %d, got %+v", monitor.ID, found)
+	}
+	client.AssertReported(context.DeadlineExceeded)
+}
+
+func TestReverbConnectionCapsEachPublishAtTwoSeconds(t *testing.T) {
+	// Given: the app configured with its default broadcast settings.
+	client := tests.New(t)
+
+	// When: the reverb connection's configuration is read.
+	timeout := config.From(client.Context()).Broadcasting.Connections["reverb"].Timeout
+
+	// Then: each publish is capped at the 2s timeout, not the framework's 10s default.
+	if timeout != 2*time.Second {
+		t.Errorf("reverb publish timeout = %s, want 2s", timeout)
+	}
 }
 
 func TestTeamMemberMaySubscribeToTheirTeamChannel(t *testing.T) {
