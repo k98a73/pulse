@@ -16,6 +16,7 @@ import (
 	"app/models"
 	"go.laravel.com/broadcast"
 	"go.laravel.com/broadcasttest"
+	"go.laravel.com/config"
 	"go.laravel.com/laraveltest"
 
 	"app/database/factories"
@@ -198,6 +199,19 @@ func TestRunDueChecksEndsOnTimeWhenReverbIsUnresponsive(t *testing.T) {
 		t.Errorf("expected one ok check for monitor %d, got %+v", monitor.ID, found)
 	}
 	client.AssertReported(context.DeadlineExceeded)
+}
+
+func TestReverbConnectionCapsEachPublishAtTwoSeconds(t *testing.T) {
+	// Given: the app configured with its default broadcast settings.
+	client := tests.New(t)
+
+	// When: the reverb connection's configuration is read.
+	timeout := config.From(client.Context()).Broadcasting.Connections["reverb"].Timeout
+
+	// Then: each publish is capped at the 2s timeout, not the framework's 10s default.
+	if timeout != 2*time.Second {
+		t.Errorf("reverb publish timeout = %s, want 2s", timeout)
+	}
 }
 
 func TestTeamMemberMaySubscribeToTheirTeamChannel(t *testing.T) {
