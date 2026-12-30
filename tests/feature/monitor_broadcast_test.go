@@ -70,7 +70,7 @@ func TestRunDueChecksSurvivesAFailedBroadcast(t *testing.T) {
 	monitors := []models.Monitor{dueMonitor(client, server.URL), dueMonitor(client, server.URL)}
 
 	// When: the sweep runs.
-	// Then: it succeeds, every result is saved, and each failed broadcast is reported.
+	// Then: it succeeds, every result is saved, and the failed broadcasts are reported.
 	runDueChecks(t, client)
 
 	for _, monitor := range monitors {
@@ -79,6 +79,20 @@ func TestRunDueChecksSurvivesAFailedBroadcast(t *testing.T) {
 		}
 	}
 	client.AssertReported(errReverbDown)
+}
+
+func TestRunDueChecksReportsNothingWhenEveryBroadcastGoesOut(t *testing.T) {
+	// Given: a due monitor on a healthy endpoint, and a broadcaster that accepts every message.
+	client := tests.New(t).FreezeSecond()
+	broadcasttest.New(client)
+	server := serve(t, http.StatusOK, "ok")
+	dueMonitor(client, server.URL)
+
+	// When: the sweep runs.
+	runDueChecks(t, client)
+
+	// Then: the sweep reports no error.
+	client.AssertNothingReported()
 }
 
 func TestRunDueChecksBroadcastsWithoutTheDatabaseQueue(t *testing.T) {
