@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -50,19 +53,21 @@ func RunDueChecksWithBudget(ctx context.Context, transport http.RoundTripper, di
 	}
 
 	// Returning a monitor's error to task.Map would cancel every other team's checks.
+	var broadcasts broadcastFailures
 	failures, err := task.Map(ctx, due, 10, func(ctx context.Context, monitor models.Monitor) (error, error) {
 		// Monitors not started within the budget stay due for the next sweep.
 		if budgetExhausted(started, budget) {
 			return nil, nil
 		}
 
-		return run(ctx, monitor, transport, dial), nil
+		return run(ctx, monitor, transport, dial, &broadcasts), nil
 	})
+	broadcasts.report(ctx)
 
 	return errors.Join(err, errors.Join(failures...))
 }
 
-func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, dial Dialer) error {
+func run(ctx context.Context, monitor models.Monitor, transport http.RoundTripper, dial Dialer, broadcasts *broadcastFailures) error {
 	checkedAt := date.Now(ctx)
 	claimed, err := claimSchedule(ctx, monitor, checkedAt)
 	if err != nil || !claimed {
@@ -111,7 +116,7 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	dispatchErr := event.Dispatch(broadcastCtx, events.MonitorChecked{MonitorID: monitor.ID, TeamID: monitor.TeamID, Ok: check.Ok})
 	cancel()
 	if dispatchErr != nil {
-		laravel.Report(ctx, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
+		broadcasts.add(monitor.ID, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
 	}
 
 	return nil
@@ -209,4 +214,56 @@ const broadcastTimeout = 5 * time.Second
 
 func budgetExhausted(started time.Time, budget time.Duration) bool {
 	return time.Since(started) >= budget
+}
+
+// maxListedMonitorIDs caps how many failed monitor IDs the sweep report lists.
+const maxListedMonitorIDs = 20
+
+// broadcastFailures collects the failed broadcasts of one sweep. Monitors run in
+// parallel, so the count is locked, and the sweep reports a single error for all of them.
+// The listed IDs are the smallest ones, so the report does not depend on run order.
+type broadcastFailures struct {
+	mu         sync.Mutex
+	count      int
+	first      error
+	monitorIDs []int64
+}
+
+func (f *broadcastFailures) add(monitorID int64, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.count == 0 {
+		f.first = err
+	}
+	f.count++
+	f.monitorIDs = append(f.monitorIDs, monitorID)
+	sort.Slice(f.monitorIDs, func(i, j int) bool { return f.monitorIDs[i] < f.monitorIDs[j] })
+	if len(f.monitorIDs) > maxListedMonitorIDs {
+		f.monitorIDs = f.monitorIDs[:maxListedMonitorIDs]
+	}
+}
+
+// reportError returns nil when every broadcast went out, otherwise one error that
+// counts the failures, lists their monitor IDs, and wraps the first.
+func (f *broadcastFailures) reportError() error {
+	if f.count == 0 {
+		return nil
+	}
+
+	ids := make([]string, len(f.monitorIDs))
+	for i, id := range f.monitorIDs {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	listed := strings.Join(ids, ", ")
+	if omitted := f.count - len(f.monitorIDs); omitted > 0 {
+		listed += fmt.Sprintf(" ほか %d 件", omitted)
+	}
+
+	return fmt.Errorf("%d broadcast(s) of this sweep's checks failed (monitors: %s), the first: %w", f.count, listed, f.first)
+}
+
+func (f *broadcastFailures) report(ctx context.Context) {
+	if err := f.reportError(); err != nil {
+		laravel.Report(ctx, err)
+	}
 }

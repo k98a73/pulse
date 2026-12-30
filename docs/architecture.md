@@ -113,7 +113,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 チェックの結果と、それに伴う障害の開始・解決を保存した後に `MonitorChecked` イベントを送ります（トランザクションのコミット後）。イベントはチームの private チャネル `teams.<team_id>` に届き、ダッシュボードのモニター一覧と詳細は Inertia のライブプロップで再読み込みします。チャネルの認可は `routes/channels.go` で行い、そのチームのメンバーだけが購読できます。`BROADCAST_CONNECTION` が `log` か `discard` のときは、画面の再読み込みが起きないだけで、チェックや画面の表示は通常どおり動きます。本番では `PUSHER_APP_KEY` を設定したときだけ、放送を Pusher の HTTP API に送ります。ブラウザは Pusher の WebSocket で受け取ります。
 
-放送が失敗しても、チェック結果と障害は保存済みなので、巡回は止めません。失敗は `laravel.Report` で報告し、ERROR ログとエラー追跡（Sentry）に出ます。巡回を失敗にすると、同じ巡回で後に続くモニターのチェックと heartbeat が飛ぶためです。障害のリスナーが失敗したときも、チェックと障害は残ります。`db.Transaction` が `AfterCommitError` として報告し、戻り値には含まれません。放送は同期で 1 回だけ送り、再試行はしません。通知を送るリスナー（K98-65）は、キューのジョブとして再試行付きで送ります。本番では、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理します。放送（`MonitorChecked`）は `BroadcastNow` でキューを通さず送るため、Pusher を設定した本番でも、ダッシュボードの更新は遅れません。Pusher への送信は 5 秒で打ち切ります（`checks.broadcastTimeout`）。
+放送が失敗しても、チェック結果と障害は保存済みなので、巡回は止めません。巡回を失敗にすると、同じ巡回で後に続くモニターのチェックと heartbeat が飛ぶためです。放送に失敗した巡回は、終わりに `laravel.Report` で Error を 1 件だけ報告し、ERROR ログとエラー追跡（Sentry）に出ます。Error には失敗件数、失敗したモニター ID（昇順。20 件を超える分は「ほか N 件」）、最初のエラーを含みます。失敗がなければ Error は出ません。件数に含むのは、時間予算内に開始したモニターの分だけです。障害のリスナーが失敗したときも、チェックと障害は残ります。`db.Transaction` が `AfterCommitError` として報告し、戻り値には含まれません。放送は同期で 1 回だけ送り、再試行はしません。通知を送るリスナー（K98-65）は、キューのジョブとして再試行付きで送ります。本番では、Cloud Scheduler が毎分 `/cron/queue-work` を呼んで処理します。放送（`MonitorChecked`）は `BroadcastNow` でキューを通さず送るため、Pusher を設定した本番でも、ダッシュボードの更新は遅れません。Pusher への送信は 5 秒で打ち切ります（`checks.broadcastTimeout`）。
 
 ## 実装していないもの
 
