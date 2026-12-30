@@ -608,7 +608,7 @@ Slack の Incoming Webhook 通知を、イベントのリスナーから送っ�
 
 ## Reverb の publish timeout は環境変数がなく、`Options.Configure` で変える（K98-81）
 
-- 症状: 放送先が無応答のとき、既定の 10 秒ずつ publish で止まり、100 件の巡回が約 50 秒かかる。
+- 症状: 放送先が無応答のとき、1 回の publish が既定の 10 秒まで止まる。`checks` 側の外側の 5 秒の上限で打ち切られても、100 件の巡回は約 50 秒かかる。
 - 対処: `laravel.Options` の `Configure` で `cfg.Broadcasting.Connections["reverb"].Timeout` を 2 秒にする。`Configure` は `newBroadcaster` より前に走るので、そのまま効く。
 - 気づき:
   - `REVERB_*` の環境変数には timeout がない。`broadcastingFromEnv` が作る `BroadcastConnection` の `Timeout` は既定でゼロ（= 10 秒）。
