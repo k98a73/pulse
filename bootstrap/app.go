@@ -30,8 +30,6 @@ import (
 	"app/services"
 )
 
-// reverbPublishTimeout keeps an unresponsive Reverb from holding up a monitor sweep.
-// The framework default is 10 seconds per publish.
 const reverbPublishTimeout = 2 * time.Second
 
 func Options() laravel.Options {
