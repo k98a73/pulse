@@ -30,6 +30,10 @@ import (
 	"app/services"
 )
 
+// reverbPublishTimeout keeps an unresponsive Reverb from holding up a monitor sweep.
+// The framework default is 10 seconds per publish.
+const reverbPublishTimeout = 2 * time.Second
+
 func Options() laravel.Options {
 	return laravel.Options{
 		Routes: laravel.Routes{
@@ -48,6 +52,11 @@ func Options() laravel.Options {
 				ErrorPage:      "Error",
 				EncryptHistory: true,
 			})
+		},
+		Configure: func(cfg *config.Config, _ *config.Env) {
+			connection := cfg.Broadcasting.Connections["reverb"]
+			connection.Timeout = reverbPublishTimeout
+			cfg.Broadcasting.Connections["reverb"] = connection
 		},
 		Views: resources.Views,
 

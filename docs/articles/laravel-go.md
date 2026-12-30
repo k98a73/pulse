@@ -606,6 +606,15 @@ Slack の Incoming Webhook 通知を、イベントのリスナーから送っ�
   - `RedactURL` は scheme と host だけを残す。パスやクエリが秘密の URL（Slack、Discord の Webhook など）に使える。
   - テストでは、接続失敗のエラーに Webhook URL の全体が含まれないことを確かめる。
 
+## Reverb の publish timeout は環境変数がなく、`Options.Configure` で変える（K98-81）
+
+- 症状: 放送先が無応答のとき、既定の 10 秒ずつ publish で止まり、100 件の巡回が約 50 秒かかる。
+- 対処: `laravel.Options` の `Configure` で `cfg.Broadcasting.Connections["reverb"].Timeout` を 2 秒にする。`Configure` は `newBroadcaster` より前に走るので、そのまま効く。
+- 気づき:
+  - `REVERB_*` の環境変数には timeout がない。`broadcastingFromEnv` が作る `BroadcastConnection` の `Timeout` は既定でゼロ（= 10 秒）。
+  - `Configure` の中で `Connections` のマップを直接書き換えるので、`nil` の map を作る必要はない（env 由来の既定値が入っている）。
+  - テストでは `laraveltest.Env` で `REVERB_*` を無応答のサーバーに向け、`time.Since` で巡回時間の上限を見る。タイムアウトを 10 秒に戻すと、5 秒の `context` の上限で落ちる。
+
 ## `BroadcastNow` は queue を通さず、失敗を `event.Dispatch` の戻り値で返す（K98-65）
 
 - 症状: 放送を database queue に積むと、Cron の毎分の drain まで、ダッシュボードの更新が約 1 分遅れる。
