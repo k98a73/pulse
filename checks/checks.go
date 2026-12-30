@@ -218,8 +218,8 @@ func claimSchedule(ctx context.Context, monitor models.Monitor, checkedAt time.T
 // in flight, which may take up to a full requestTimeout each.
 const dueChecksBudget = 150 * time.Second
 
-// broadcastTimeout is the outer bound on a publish, sent at once inside the check run.
-// The Reverb connection's own timeout (bootstrap/app.go) is shorter and normally ends first.
+// broadcastTimeout bounds a publish that ignores its own timeout, so one stalled connection cannot hold the sweep.
+// Reverb's 2s timeout (bootstrap/app.go) ends first, so this only matters for other connections.
 const broadcastTimeout = 5 * time.Second
 
 func budgetExhausted(started time.Time, budget time.Duration) bool {

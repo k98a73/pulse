@@ -191,7 +191,7 @@ func TestRunDueChecksEndsOnTimeWhenReverbIsUnresponsive(t *testing.T) {
 	// Then: it ends after the publish timeout, not the framework default, and the check is still saved.
 	started := time.Now()
 	runDueChecks(t, client)
-	if elapsed := time.Since(started); elapsed >= 5*time.Second {
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
 		t.Errorf("sweep took %s, want it to end at the 2s publish timeout", elapsed)
 	}
 
