@@ -256,7 +256,6 @@ func updateMonitor(ctx context.Context, monitor *models.Monitor, form MonitorFor
 		if !targetChanged && !typeChanged {
 			return nil
 		}
-		// A certificate's warnings belong to the target that was checked, so they start over.
 		if _, err := model.Query[models.Monitor]().WhereEq("id", monitor.ID).
 			Update(ctx, db.Values{"ssl_expires_at": nil, "ssl_warned_within_days": 0}); err != nil {
 			return err

@@ -43,8 +43,6 @@ type MonitorRecovered struct {
 	IncidentID int64
 }
 
-// SSLExpiringSoon is dispatched when an ssl monitor's certificate first falls within a
-// warning threshold. It is a warning, so it never opens an incident.
 type SSLExpiringSoon struct {
 	MonitorID int64
 	TeamID    int64

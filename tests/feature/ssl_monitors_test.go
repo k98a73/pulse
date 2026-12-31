@@ -76,8 +76,6 @@ func TestSSLMonitorRecordsExpiryAndWarnsWithoutAnIncident(t *testing.T) {
 	}
 }
 
-// tlsServerExpiringIn serves a certificate for example.com that expires after the given duration,
-// and returns the pool that trusts it.
 func tlsServerExpiringIn(t *testing.T, validFor time.Duration) (*httptest.Server, *x509.CertPool) {
 	t.Helper()
 

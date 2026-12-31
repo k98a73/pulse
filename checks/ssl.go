@@ -16,13 +16,11 @@ import (
 	"app/models"
 )
 
-// sslWarningThresholds are the days left at which a certificate is reported, loosest first.
+// Descending, so the last threshold that covers daysLeft is the tightest.
 var sslWarningThresholds = []int64{30, 14, 7}
 
-// probeSSL completes a TLS handshake and reads the leaf certificate's expiry. The
-// handshake verifies the chain and hostname, so a certificate that has already
-// expired fails the check instead of reporting an expiry date. A nil roots pool
-// means the system pool.
+// The handshake verifies the chain and hostname, so an expired certificate fails
+// the check. A nil roots pool means the system pool.
 func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x509.CertPool, check models.Check) (models.Check, *time.Time) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout(monitor.TimeoutSeconds))
 	defer cancel()
@@ -53,9 +51,6 @@ func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x
 	return check, &expiresAt
 }
 
-// sslWarning returns the warning state to store and whether this check crosses into a
-// tighter threshold than the one already reported. A certificate outside every threshold
-// stores 0, so a renewal re-arms the warnings.
 func sslWarning(warnedWithinDays, daysLeft int64) (int64, bool) {
 	var threshold int64
 	for _, t := range sslWarningThresholds {
@@ -73,8 +68,6 @@ func sslWarning(warnedWithinDays, daysLeft int64) (int64, bool) {
 	return threshold, true
 }
 
-// trackSSLExpiry runs in the same transaction as the check, after lockMonitor. ssl
-// monitors warn about expiry and never open an incident.
 func trackSSLExpiry(ctx context.Context, monitor models.Monitor, checkedAt time.Time, expiresAt *time.Time) error {
 	if monitor.IsPaused || expiresAt == nil {
 		return nil
