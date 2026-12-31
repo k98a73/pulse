@@ -56,3 +56,9 @@ type SSLCheckFailed struct {
 	TeamID    int64
 	Expired   bool
 }
+
+// SSLCheckRecovered is dispatched when an ssl check passes right after a failed one.
+type SSLCheckRecovered struct {
+	MonitorID int64
+	TeamID    int64
+}

@@ -39,6 +39,10 @@ func NotifySlackSSLCheckFailed(ctx context.Context, e events.SSLCheckFailed) err
 	})
 }
 
+func NotifySlackSSLCheckRecovered(ctx context.Context, e events.SSLCheckRecovered) error {
+	return notifySlack(ctx, e.MonitorID, func(name string) string { return "SSL 回復: " + name })
+}
+
 func notifySlack(ctx context.Context, monitorID int64, text func(name string) string) error {
 	monitors, err := model.Query[models.Monitor]().WhereEq("id", monitorID).Get(ctx)
 	if err != nil || len(monitors) == 0 {

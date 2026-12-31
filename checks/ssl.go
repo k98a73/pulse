@@ -84,6 +84,15 @@ func trackSSLFailure(ctx context.Context, monitor models.Monitor, check models.C
 	return event.Dispatch(ctx, events.SSLCheckFailed{MonitorID: monitor.ID, TeamID: monitor.TeamID, Expired: expired})
 }
 
+// Like trackSSLFailure, this fires once per change, on the first passing check after a failed ssl check.
+func trackSSLRecovery(ctx context.Context, monitor models.Monitor, check models.Check, wasFailing bool) error {
+	if !check.Ok || !wasFailing || monitor.IsPaused || check.Target == nil || *check.Target != monitor.Target {
+		return nil
+	}
+
+	return event.Dispatch(ctx, events.SSLCheckRecovered{MonitorID: monitor.ID, TeamID: monitor.TeamID})
+}
+
 func sslWarning(warnedWithinDays, daysLeft int64) (int64, bool) {
 	var threshold int64
 	for _, t := range sslWarningThresholds {

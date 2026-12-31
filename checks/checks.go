@@ -118,6 +118,9 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 			if err := trackSSLFailure(ctx, locked, check, sslErr, wasFailing); err != nil {
 				return err
 			}
+			if err := trackSSLRecovery(ctx, locked, check, wasFailing); err != nil {
+				return err
+			}
 
 			return trackSSLExpiry(ctx, locked, check, expiresAt)
 		}
