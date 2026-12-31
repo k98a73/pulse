@@ -34,6 +34,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Log in and out](./log-in-and-out.md) — credential login, remember-me, failed login, logout, guest redirect.
 - [Manage monitors](./manage-monitors.md) — list (empty and populated), create, view, edit, delete.
 - [Manage notification channels](./notification-channels.md) — Slack webhook add, rejection of other URLs, delete.
+- [Create an SSL certificate monitor](./ssl-monitor.md) — ssl type on the create form, the show page's expiry row, and rejection of private targets.
 - [Pause and resume a monitor](./pause-monitor.md) — pause/resume from the index and the show page.
 - [View recent monitor checks](./view-monitor-checks.md) — empty and populated recent-check results on the monitor detail page.
 - [View the welcome page](./view-welcome-page.md) — the public `/` landing page.
