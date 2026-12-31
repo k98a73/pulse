@@ -2,6 +2,7 @@ package events
 
 import (
 	"fmt"
+	"time"
 
 	"go.laravel.com/broadcast"
 )
@@ -40,4 +41,24 @@ type MonitorDown struct {
 type MonitorRecovered struct {
 	MonitorID  int64
 	IncidentID int64
+}
+
+type SSLExpiringSoon struct {
+	MonitorID int64
+	TeamID    int64
+	ExpiresAt time.Time
+	DaysLeft  int64
+}
+
+// SSLCheckFailed is dispatched when an ssl check fails right after a passing one, or as the first check.
+type SSLCheckFailed struct {
+	MonitorID int64
+	TeamID    int64
+	Expired   bool
+}
+
+// SSLCheckRecovered is dispatched when an ssl check passes right after a failed one.
+type SSLCheckRecovered struct {
+	MonitorID int64
+	TeamID    int64
 }

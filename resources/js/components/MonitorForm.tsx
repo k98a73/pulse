@@ -33,6 +33,7 @@ export default function MonitorForm({ action, method, monitor, submitLabel }: Pr
                             <SelectContent>
                                 <SelectItem value="http">HTTP(S)</SelectItem>
                                 <SelectItem value="tcp">TCP port</SelectItem>
+                                <SelectItem value="ssl">SSL certificate</SelectItem>
                             </SelectContent>
                         </Select>
                         <FieldError>{errors.type}</FieldError>

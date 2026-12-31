@@ -267,6 +267,31 @@ func TestChangingTheTargetClosesTheOpenIncidentWithoutMonitorRecovered(t *testin
 	dispatched.AssertNotDispatched[events.MonitorRecovered]()
 }
 
+func TestChangingTheTypeToSSLClosesTheOpenIncidentWithoutMonitorRecovered(t *testing.T) {
+	// Given: an http monitor with an open incident.
+	client := tests.New(t).FreezeSecond()
+	user := client.Create(factories.User)
+	down := serve(t, http.StatusInternalServerError, "")
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	sweep(t, client, monitor, down.URL)
+	sweep(t, client, monitor, down.URL)
+	dispatched := eventtest.New(client)
+
+	// When: the user changes the monitor to an ssl check of a host and port.
+	client.ActingAs(&user).Put(client.Route("monitors.update", "monitor", &monitor), monitorForm(map[string]string{
+		"type":            models.MonitorTypeSSL,
+		"target":          "example.com:443",
+		"expected_status": "",
+	})).AssertRedirectContains("/monitors")
+
+	// Then: the incident is closed, and nothing is reported as recovered.
+	found := incidentsOf(t, client, monitor)
+	if len(found) != 1 || found[0].ResolvedAt == nil {
+		t.Fatalf("incident not closed: %+v", found)
+	}
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
+
 func TestAnEditThatKeepsTheTargetKeepsTheIncidentOpen(t *testing.T) {
 	// Given: a monitor with an open incident.
 	client := tests.New(t).FreezeSecond()

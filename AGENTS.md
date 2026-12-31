@@ -37,6 +37,11 @@ Read these only when the task touches the area — they are not needed for every
 - When implementing UI, load the `ui-sdk` skill first and check whether the UI you're building can reuse any of UI SDK's React components before writing custom ones.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`client.Get`, `client.Post`, etc.) with subsystem fakes (`queuetest.New`, `mailtest.New`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## Production verification
+
+- After checking a change on production (https://pulse.k98a73.com/), delete any test data you created there, such as test monitors, once the check is done. Leaving them running keeps checks and database rows accumulating.
+- Only delete the data you created. Do not change existing monitors or other records.
+
 ## Keeping docs current
 
 The user-facing docs are `README.md` and `docs/setup.md`, `docs/architecture.md`, `docs/environment.md`, `docs/deployment.md`, plus `docs/agents/operations.md` and the system diagram `docs/architecture/pulse-system.drawio` (with its export `pulse-system.drawio.svg`). When a change affects what they describe, update them in the same change (same PR). Leave them alone when the change does not affect them.

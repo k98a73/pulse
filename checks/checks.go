@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -78,13 +79,19 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 	started := time.Now()
 	check := models.Check{
-		MonitorID: monitor.ID,
-		CheckedAt: checkedAt,
-		Target:    new(monitor.Target),
+		MonitorID:   monitor.ID,
+		CheckedAt:   checkedAt,
+		Target:      new(monitor.Target),
+		MonitorType: new(monitor.Type),
 	}
-	if monitor.Type == models.MonitorTypeTCP {
+	var expiresAt *time.Time
+	var sslErr error
+	switch monitor.Type {
+	case models.MonitorTypeTCP:
 		check = probeTCP(ctx, monitor, dial, check)
-	} else {
+	case models.MonitorTypeSSL:
+		check, expiresAt, sslErr = probeSSL(ctx, monitor, dial, sslRoots(transport), check)
+	default:
 		check = probeHTTP(ctx, monitor, transport, check)
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
@@ -99,6 +106,23 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		// A plain error keeps a deleted monitor from reading as a 404 for the whole sweep.
 		if !found {
 			return fmt.Errorf("monitor %d was deleted before its check was saved", monitor.ID)
+		}
+		if locked.Type == models.MonitorTypeSSL {
+			wasFailing, err := lastCheckFailed(ctx, locked.ID)
+			if err != nil {
+				return err
+			}
+			if err := model.Create(ctx, &check); err != nil {
+				return err
+			}
+			if err := trackSSLFailure(ctx, locked, check, sslErr, wasFailing); err != nil {
+				return err
+			}
+			if err := trackSSLRecovery(ctx, locked, check, wasFailing); err != nil {
+				return err
+			}
+
+			return trackSSLExpiry(ctx, locked, check, expiresAt)
 		}
 		if err := model.Create(ctx, &check); err != nil {
 			return err
@@ -126,6 +150,16 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	)
 	if dispatchErr != nil {
 		broadcasts.add(monitor.ID, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
+	}
+
+	return nil
+}
+
+// The HTTP transport carries the roots only in tests, which trust their own CA.
+// Production's transport leaves them unset, so the handshake uses the system pool.
+func sslRoots(transport http.RoundTripper) *x509.CertPool {
+	if t, ok := transport.(*http.Transport); ok && t.TLSClientConfig != nil {
+		return t.TLSClientConfig.RootCAs
 	}
 
 	return nil

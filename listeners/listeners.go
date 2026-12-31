@@ -8,4 +8,7 @@ var All = []laravel.Listener{
 	laravel.Listen(LogMonitorRecovered),
 	laravel.Listen(NotifySlackMonitorDown),
 	laravel.Listen(NotifySlackMonitorRecovered),
+	laravel.Listen(NotifySlackSSLExpiringSoon),
+	laravel.Listen(NotifySlackSSLCheckFailed),
+	laravel.Listen(NotifySlackSSLCheckRecovered),
 }

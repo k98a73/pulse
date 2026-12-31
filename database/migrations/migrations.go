@@ -15,4 +15,6 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000009_create_incidents_table", Run: createIncidentsTable},
 	{Name: "0001_01_01_000010_add_target_to_checks_table", Run: addTargetToChecksTable},
 	{Name: "0001_01_01_000011_create_notification_channels_table", Run: createNotificationChannelsTable},
+	{Name: "0001_01_01_000012_add_ssl_to_monitors_table", Run: addSSLToMonitorsTable},
+	{Name: "0001_01_01_000013_add_monitor_type_to_checks_table", Run: addMonitorTypeToChecksTable},
 }
