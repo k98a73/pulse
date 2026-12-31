@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"math"
 	"net"
 	"time"
@@ -20,8 +21,9 @@ import (
 var sslWarningThresholds = []int64{30, 14, 7}
 
 // The handshake verifies the chain and hostname, so an expired certificate fails
-// the check. A nil roots pool means the system pool.
-func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x509.CertPool, check models.Check) (models.Check, *time.Time) {
+// the check. A nil roots pool means the system pool. The returned error is the
+// failure behind a failed check, so the caller can tell an expired certificate apart.
+func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x509.CertPool, check models.Check) (models.Check, *time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout(monitor.TimeoutSeconds))
 	defer cancel()
 
@@ -29,26 +31,54 @@ func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x
 	if err != nil {
 		check.Error = new(storableError(err))
 
-		return check, nil
+		return check, nil, err
 	}
 	conn, err := dial(ctx, "tcp", monitor.Target)
 	if err != nil {
 		check.Error = new(storableError(err))
 
-		return check, nil
+		return check, nil, err
 	}
 	tlsConn := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: roots})
 	defer tlsConn.Close()
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		check.Error = new(storableError(err))
 
-		return check, nil
+		return check, nil, err
 	}
 
 	expiresAt := tlsConn.ConnectionState().PeerCertificates[0].NotAfter
 	check.Ok = true
 
-	return check, &expiresAt
+	return check, &expiresAt, nil
+}
+
+// lastCheckFailed reads the newest saved check. Without one, the monitor has not failed yet.
+func lastCheckFailed(ctx context.Context, monitorID int64) (bool, error) {
+	last, err := model.Query[models.Check]().
+		WhereEq("monitor_id", monitorID).
+		Latest("checked_at").
+		OrderByDesc("id").
+		Limit(1).
+		Get(ctx)
+	if err != nil || len(last) == 0 {
+		return false, err
+	}
+
+	return !last[0].Ok, nil
+}
+
+// An ssl check that fails does not open an incident, so this notice is the only
+// alert for it. It fires when the failure starts, not on each failed check after it.
+func trackSSLFailure(ctx context.Context, monitor models.Monitor, check models.Check, probeErr error, wasFailing bool) error {
+	if check.Ok || wasFailing || monitor.IsPaused || check.Target == nil || *check.Target != monitor.Target {
+		return nil
+	}
+
+	var invalid x509.CertificateInvalidError
+	expired := errors.As(probeErr, &invalid) && invalid.Reason == x509.Expired
+
+	return event.Dispatch(ctx, events.SSLCheckFailed{MonitorID: monitor.ID, TeamID: monitor.TeamID, Expired: expired})
 }
 
 func sslWarning(warnedWithinDays, daysLeft int64) (int64, bool) {

@@ -28,6 +28,17 @@ func NotifySlackSSLExpiringSoon(ctx context.Context, e events.SSLExpiringSoon) e
 	})
 }
 
+func NotifySlackSSLCheckFailed(ctx context.Context, e events.SSLCheckFailed) error {
+	reason := "接続失敗"
+	if e.Expired {
+		reason = "証明書の期限切れ"
+	}
+
+	return notifySlack(ctx, e.MonitorID, func(name string) string {
+		return fmt.Sprintf("SSL Down (%s): %s", reason, name)
+	})
+}
+
 func notifySlack(ctx context.Context, monitorID int64, text func(name string) string) error {
 	monitors, err := model.Query[models.Monitor]().WhereEq("id", monitorID).Get(ctx)
 	if err != nil || len(monitors) == 0 {

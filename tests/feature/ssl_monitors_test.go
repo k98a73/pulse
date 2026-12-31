@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -18,6 +19,8 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/eventtest"
 	"go.laravel.com/factory"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
 
 	"app/checks"
 	"app/database/factories"
@@ -133,4 +136,150 @@ func TestRenewedSSLCertificateWarnsAgainWithinAThreshold(t *testing.T) {
 	// Then: the 30 day warning fires once for the new certificate.
 	client.AssertDatabaseHas("monitors", db.Values{"id": monitor.ID, "ssl_warned_within_days": 30})
 	dispatched.AssertDispatchedTimes[events.SSLExpiringSoon](1)
+}
+
+func TestSSLConnectionFailureOpensNoIncident(t *testing.T) {
+	// Given: a due ssl monitor whose host refuses connections.
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	dial := refusingDialer
+
+	// When: two checks in a row fail.
+	runSSLSweep(t, client, dial, nil)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, dial, nil)
+
+	// Then: both checks are saved as failed, no incident opens, and no MonitorDown fires.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 2 {
+		t.Fatalf("got %d checks, want 2", len(found))
+	}
+	for _, check := range found {
+		if check.Ok || check.Error == nil {
+			t.Fatalf("expected a failed check with an error, got %+v", check)
+		}
+	}
+	if incidents := incidentsOf(t, client, monitor); len(incidents) != 0 {
+		t.Fatalf("got %d incidents, want 0", len(incidents))
+	}
+	dispatched.AssertNotDispatched[events.MonitorDown]()
+}
+
+func TestExpiredSSLCertificateOpensNoIncident(t *testing.T) {
+	// Given: a due ssl monitor whose certificate expired an hour ago, trusted by the sweep's transport.
+	server, roots := tlsServerExpiringIn(t, -time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	dial := dialerTo(server.Listener.Addr().String())
+
+	// When: two checks in a row fail the handshake.
+	runSSLSweep(t, client, dial, transport)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, dial, transport)
+
+	// Then: both checks are saved as failed, no expiry is recorded, no incident opens, and no MonitorDown fires.
+	found := monitorChecks(t, client, monitor)
+	if len(found) != 2 {
+		t.Fatalf("got %d checks, want 2", len(found))
+	}
+	for _, check := range found {
+		if check.Ok || check.Error == nil {
+			t.Fatalf("expected a failed check with an error, got %+v", check)
+		}
+	}
+	client.AssertDatabaseHas("monitors", db.Values{"id": monitor.ID, "ssl_expires_at": nil})
+	if incidents := incidentsOf(t, client, monitor); len(incidents) != 0 {
+		t.Fatalf("got %d incidents, want 0", len(incidents))
+	}
+	dispatched.AssertNotDispatched[events.MonitorDown]()
+}
+
+func TestSSLConnectionFailureDoesNotResolveAnIncidentAlreadyOpen(t *testing.T) {
+	// Given: an ssl monitor that still has an open incident. Changing the type closes incidents,
+	// so this state is only reachable by writing the row directly.
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	seedOpenIncident(t, client, monitor)
+
+	// When: the connection fails.
+	runSSLSweep(t, client, refusingDialer, nil)
+
+	// Then: the incident stays as it was, and MonitorRecovered does not fire.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 || found[0].ResolvedAt != nil {
+		t.Fatalf("incident should stay open: %+v", found)
+	}
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
+
+func TestExpiredSSLCertificateDoesNotResolveAnIncidentAlreadyOpen(t *testing.T) {
+	// Given: an ssl monitor with an open incident, whose certificate has expired.
+	// Changing the type closes incidents, so this state is only reachable by writing the row directly.
+	server, roots := tlsServerExpiringIn(t, -time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	seedOpenIncident(t, client, monitor)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+
+	// When: the handshake fails on the expired certificate.
+	runSSLSweep(t, client, dialerTo(server.Listener.Addr().String()), transport)
+
+	// Then: the incident stays as it was, and MonitorRecovered does not fire.
+	if found := incidentsOf(t, client, monitor); len(found) != 1 || found[0].ResolvedAt != nil {
+		t.Fatalf("incident should stay open: %+v", found)
+	}
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
+
+func refusingDialer(_ context.Context, _, _ string) (net.Conn, error) {
+	return nil, errors.New("connection refused")
+}
+
+func dialerTo(addr string) checks.Dialer {
+	return func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, network, addr)
+	}
+}
+
+// runSSLSweep uses a default transport when none is given, since only the SSL path is under test.
+func runSSLSweep(t *testing.T, client *laraveltest.Client, dial checks.Dialer, transport http.RoundTripper) {
+	t.Helper()
+
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	if err := checks.RunDueChecksWith(client.Context(), transport, dial); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func makeDueAgain(t *testing.T, client *laraveltest.Client, monitor models.Monitor) {
+	t.Helper()
+
+	if _, err := db.Table("monitors").WhereEq("id", monitor.ID).Update(client.Context(), db.Values{
+		"next_check_at": client.Now().Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func seedOpenIncident(t *testing.T, client *laraveltest.Client, monitor models.Monitor) {
+	t.Helper()
+
+	incident := models.Incident{MonitorID: monitor.ID, StartedAt: client.Now()}
+	if err := model.Create(client.Context(), &incident); err != nil {
+		t.Fatal(err)
+	}
 }

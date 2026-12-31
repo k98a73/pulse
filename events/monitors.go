@@ -49,3 +49,10 @@ type SSLExpiringSoon struct {
 	ExpiresAt time.Time
 	DaysLeft  int64
 }
+
+// SSLCheckFailed is dispatched when an ssl check fails right after a passing one, or as the first check.
+type SSLCheckFailed struct {
+	MonitorID int64
+	TeamID    int64
+	Expired   bool
+}

@@ -84,11 +84,12 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		Target:    new(monitor.Target),
 	}
 	var expiresAt *time.Time
+	var sslErr error
 	switch monitor.Type {
 	case models.MonitorTypeTCP:
 		check = probeTCP(ctx, monitor, dial, check)
 	case models.MonitorTypeSSL:
-		check, expiresAt = probeSSL(ctx, monitor, dial, sslRoots(transport), check)
+		check, expiresAt, sslErr = probeSSL(ctx, monitor, dial, sslRoots(transport), check)
 	default:
 		check = probeHTTP(ctx, monitor, transport, check)
 	}
@@ -105,12 +106,22 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		if !found {
 			return fmt.Errorf("monitor %d was deleted before its check was saved", monitor.ID)
 		}
+		if locked.Type == models.MonitorTypeSSL {
+			wasFailing, err := lastCheckFailed(ctx, locked.ID)
+			if err != nil {
+				return err
+			}
+			if err := model.Create(ctx, &check); err != nil {
+				return err
+			}
+			if err := trackSSLFailure(ctx, locked, check, sslErr, wasFailing); err != nil {
+				return err
+			}
+
+			return trackSSLExpiry(ctx, locked, check, expiresAt)
+		}
 		if err := model.Create(ctx, &check); err != nil {
 			return err
-		}
-
-		if locked.Type == models.MonitorTypeSSL {
-			return trackSSLExpiry(ctx, locked, check, expiresAt)
 		}
 
 		return trackIncident(ctx, locked, check)
