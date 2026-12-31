@@ -176,3 +176,45 @@ func TestSendSlackNotificationIsRetriedAfterAFailure(t *testing.T) {
 		t.Fatalf("expected at least 2 attempts, got %d", options.Tries)
 	}
 }
+
+func TestSSLCheckFailedQueuesAConnectionFailureMessage(t *testing.T) {
+	// Given: a team with a Slack channel and an ssl monitor.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	channel := client.Create(factories.NotificationChannel.For(*user.Team, "team"))
+	queued := queuetest.New(client)
+
+	// When: the ssl check fails to connect.
+	err := listeners.NotifySlackSSLCheckFailed(client.Context(), events.SSLCheckFailed{MonitorID: monitor.ID, TeamID: monitor.TeamID})
+
+	// Then: the channel gets one message naming the monitor and the connection failure.
+	if err != nil {
+		t.Fatalf("listener returned an error: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendSlackNotification](1)
+	queued.AssertPushed[jobs.SendSlackNotification](func(job queuetest.Job[jobs.SendSlackNotification]) bool {
+		return job.Job.ChannelID == channel.ID && job.Job.Text == "SSL Down (接続失敗): "+monitor.Name
+	})
+}
+
+func TestSSLCheckFailedQueuesAnExpiredCertificateMessage(t *testing.T) {
+	// Given: a team with a Slack channel and an ssl monitor.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	channel := client.Create(factories.NotificationChannel.For(*user.Team, "team"))
+	queued := queuetest.New(client)
+
+	// When: the ssl check fails because the certificate expired.
+	err := listeners.NotifySlackSSLCheckFailed(client.Context(), events.SSLCheckFailed{MonitorID: monitor.ID, TeamID: monitor.TeamID, Expired: true})
+
+	// Then: the channel gets one message naming the monitor and the expired certificate.
+	if err != nil {
+		t.Fatalf("listener returned an error: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendSlackNotification](1)
+	queued.AssertPushed[jobs.SendSlackNotification](func(job queuetest.Job[jobs.SendSlackNotification]) bool {
+		return job.Job.ChannelID == channel.ID && job.Job.Text == "SSL Down (証明書の期限切れ): "+monitor.Name
+	})
+}
