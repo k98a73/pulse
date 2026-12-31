@@ -15,14 +15,20 @@ import (
 
 // NotifySlackMonitorDown posts once per incident start, since MonitorDown fires once per incident.
 func NotifySlackMonitorDown(ctx context.Context, e events.MonitorDown) error {
-	return notifySlack(ctx, e.MonitorID, "Down: %s")
+	return notifySlack(ctx, e.MonitorID, func(name string) string { return "Down: " + name })
 }
 
 func NotifySlackMonitorRecovered(ctx context.Context, e events.MonitorRecovered) error {
-	return notifySlack(ctx, e.MonitorID, "Recovered: %s")
+	return notifySlack(ctx, e.MonitorID, func(name string) string { return "Recovered: " + name })
 }
 
-func notifySlack(ctx context.Context, monitorID int64, format string) error {
+func NotifySlackSSLExpiringSoon(ctx context.Context, e events.SSLExpiringSoon) error {
+	return notifySlack(ctx, e.MonitorID, func(name string) string {
+		return fmt.Sprintf("SSL 証明書の期限が近づいています (残り %d 日): %s", e.DaysLeft, name)
+	})
+}
+
+func notifySlack(ctx context.Context, monitorID int64, text func(name string) string) error {
 	monitors, err := model.Query[models.Monitor]().WhereEq("id", monitorID).Get(ctx)
 	if err != nil || len(monitors) == 0 {
 		return err
@@ -42,7 +48,7 @@ func notifySlack(ctx context.Context, monitorID int64, format string) error {
 	for _, channel := range channels {
 		if _, err := queue.Dispatch(ctx, jobs.SendSlackNotification{
 			ChannelID: channel.ID,
-			Text:      fmt.Sprintf(format, monitor.Name),
+			Text:      text(monitor.Name),
 		}); err != nil {
 			errs = append(errs, err)
 		}

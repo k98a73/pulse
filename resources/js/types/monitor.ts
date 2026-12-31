@@ -13,6 +13,7 @@ export interface Monitor {
     keyword: string | null;
     is_paused: boolean;
     next_check_at: string | null;
+    ssl_expires_at: string | null;
     created_at: string;
     updated_at: string;
     open_incident?: Incident | null;

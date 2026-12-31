@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -82,9 +83,13 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		CheckedAt: checkedAt,
 		Target:    new(monitor.Target),
 	}
-	if monitor.Type == models.MonitorTypeTCP {
+	var expiresAt *time.Time
+	switch monitor.Type {
+	case models.MonitorTypeTCP:
 		check = probeTCP(ctx, monitor, dial, check)
-	} else {
+	case models.MonitorTypeSSL:
+		check, expiresAt = probeSSL(ctx, monitor, dial, sslRoots(transport), check)
+	default:
 		check = probeHTTP(ctx, monitor, transport, check)
 	}
 	check.LatencyMS = time.Since(started).Milliseconds()
@@ -102,6 +107,10 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 		}
 		if err := model.Create(ctx, &check); err != nil {
 			return err
+		}
+
+		if monitor.Type == models.MonitorTypeSSL {
+			return trackSSLExpiry(ctx, locked, checkedAt, expiresAt)
 		}
 
 		return trackIncident(ctx, locked, check)
@@ -126,6 +135,16 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 	)
 	if dispatchErr != nil {
 		broadcasts.add(monitor.ID, fmt.Errorf("monitor %d: broadcasting its check failed: %w", monitor.ID, dispatchErr))
+	}
+
+	return nil
+}
+
+// The HTTP transport carries the roots only in tests, which trust their own CA.
+// Production's transport leaves them unset, so the handshake uses the system pool.
+func sslRoots(transport http.RoundTripper) *x509.CertPool {
+	if t, ok := transport.(*http.Transport); ok && t.TLSClientConfig != nil {
+		return t.TLSClientConfig.RootCAs
 	}
 
 	return nil

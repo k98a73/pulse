@@ -2,6 +2,7 @@ package events
 
 import (
 	"fmt"
+	"time"
 
 	"go.laravel.com/broadcast"
 )
@@ -40,4 +41,13 @@ type MonitorDown struct {
 type MonitorRecovered struct {
 	MonitorID  int64
 	IncidentID int64
+}
+
+// SSLExpiringSoon is dispatched when an ssl monitor's certificate first falls within a
+// warning threshold. It is a warning, so it never opens an incident.
+type SSLExpiringSoon struct {
+	MonitorID int64
+	TeamID    int64
+	ExpiresAt time.Time
+	DaysLeft  int64
 }

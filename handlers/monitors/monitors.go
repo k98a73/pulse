@@ -41,15 +41,16 @@ func (f *MonitorForm) storedKeyword() *string {
 func (f *MonitorForm) Rules() validation.Rules {
 	isHTTP := f.Type == models.MonitorTypeHTTP
 	isTCP := f.Type == models.MonitorTypeTCP
+	isSSL := f.Type == models.MonitorTypeSSL
 
 	return validation.For(f,
-		rule.Field(&f.Type, rule.Required, rule.In(models.MonitorTypeHTTP, models.MonitorTypeTCP)),
+		rule.Field(&f.Type, rule.Required, rule.In(models.MonitorTypeHTTP, models.MonitorTypeTCP, models.MonitorTypeSSL)),
 		rule.Field(&f.Name, rule.Required, rule.Max(255)),
 		rule.Field(&f.Target,
 			rule.Required,
 			rule.Max(models.MaxTargetLength),
 			rule.When(isHTTP, rule.URL, rules.PublicURL{}),
-			rule.When(isTCP, rules.PublicHostPort{}),
+			rule.When(isTCP || isSSL, rules.PublicHostPort{}),
 		),
 		rule.Field(&f.IntervalSeconds, rule.Required, rule.Min(30), rule.Max(models.MaxIntervalSeconds)),
 		rule.Field(&f.TimeoutSeconds, rule.Required, rule.Min(1), rule.Max(min(f.IntervalSeconds, models.MaxTimeoutSeconds))),
@@ -228,7 +229,7 @@ func Update(r *web.Request) *web.Response {
 	return web.RedirectRoute("monitors.show", "monitor", &monitor)
 }
 
-// An incident belongs to the target that failed, so changing the target closes it.
+// An incident belongs to the check that failed, so changing the target or type closes it.
 func updateMonitor(ctx context.Context, monitor *models.Monitor, form MonitorForm) error {
 	return db.Transaction(ctx, func(ctx context.Context) error {
 		// The lock keeps a check of the old target from opening an incident after this closes it.
@@ -237,6 +238,7 @@ func updateMonitor(ctx context.Context, monitor *models.Monitor, form MonitorFor
 			return err
 		}
 		targetChanged := current.Target != form.Target
+		typeChanged := current.Type != form.Type
 		*monitor = current
 
 		if err := model.Update(ctx, monitor, db.Values{
@@ -251,8 +253,13 @@ func updateMonitor(ctx context.Context, monitor *models.Monitor, form MonitorFor
 		}); err != nil {
 			return err
 		}
-		if !targetChanged {
+		if !targetChanged && !typeChanged {
 			return nil
+		}
+		// A certificate's warnings belong to the target that was checked, so they start over.
+		if _, err := model.Query[models.Monitor]().WhereEq("id", monitor.ID).
+			Update(ctx, db.Values{"ssl_expires_at": nil, "ssl_warned_within_days": 0}); err != nil {
+			return err
 		}
 
 		return checks.CloseIncident(ctx, monitor.ID)

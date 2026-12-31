@@ -13,18 +13,32 @@ interface Props {
     checks: Check[];
 }
 
+function typeLabel(type: string): string {
+    if (type === 'tcp') return 'TCP port';
+    if (type === 'ssl') return 'SSL certificate';
+
+    return 'HTTP(S)';
+}
+
 export default function Show({ monitor, checks }: Props) {
     const rows: [string, string][] = [
-        ['Type', monitor.type === 'tcp' ? 'TCP port' : 'HTTP(S)'],
+        ['Type', typeLabel(monitor.type)],
         ['Target', monitor.target],
         ['Interval', `${monitor.interval_seconds}s`],
         ['Timeout', `${monitor.timeout_seconds}s`],
-        ...(monitor.type === 'tcp'
-            ? []
-            : ([
-                  ['Expected status', String(monitor.expected_status)],
-                  ['Keyword', monitor.keyword ?? '—'],
-              ] as [string, string][])),
+        ...(monitor.type === 'ssl'
+            ? ([
+                  [
+                      'Certificate expires',
+                      monitor.ssl_expires_at ? new Date(monitor.ssl_expires_at).toLocaleString() : '—',
+                  ],
+              ] as [string, string][])
+            : monitor.type === 'tcp'
+              ? []
+              : ([
+                    ['Expected status', String(monitor.expected_status)],
+                    ['Keyword', monitor.keyword ?? '—'],
+                ] as [string, string][])),
         ['Next check', monitor.next_check_at ? new Date(monitor.next_check_at).toLocaleString() : '—'],
     ];
 
