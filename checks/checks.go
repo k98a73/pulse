@@ -109,8 +109,8 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 			return err
 		}
 
-		if monitor.Type == models.MonitorTypeSSL {
-			return trackSSLExpiry(ctx, locked, checkedAt, expiresAt)
+		if locked.Type == models.MonitorTypeSSL {
+			return trackSSLExpiry(ctx, locked, check, expiresAt)
 		}
 
 		return trackIncident(ctx, locked, check)

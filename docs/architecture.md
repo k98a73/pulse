@@ -30,7 +30,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 | 項目 | 内容 |
 | --- | --- |
-| 種類 | `http` と `tcp`。HTTP では期待するステータスコードと、本文に含むキーワードを指定できる |
+| 種類 | `http`、`tcp`、`ssl`。HTTP では期待するステータスコードと、本文に含むキーワードを指定できる。`ssl` は証明書の期限を監視し、30 / 14 / 7 日以内になると警告する。警告は障害にせず、同じしきい値では一度だけ通知する
 | 対象 | 公開アドレスだけ受け付ける。`localhost`、プライベート IP、ユーザー情報付きの URL は拒否する |
 | 間隔 | 30 秒から 86,400 秒 |
 | タイムアウト | 1 秒から、間隔と 60 秒のうち小さいほど |
@@ -95,13 +95,13 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 
 ## データモデル
 
-`database/migrations/` の 11 本のマイグレーションで作ります。アプリのモデルは次の 5 つです。
+`database/migrations/` の 12 本のマイグレーションで作ります。アプリのモデルは次の 5 つです。
 
 | テーブル | 主な列 | 役割 |
 | --- | --- | --- |
 | `teams` | `name`、`slug` | テナント。ユーザーは 1 つのチームに属する |
 | `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
-| `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at` | 監視対象 |
+| `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at`、`ssl_expires_at`、`ssl_warned_within_days` | 監視対象。`ssl_expires_at` は直近の成功した `ssl` チェックで読んだ証明書の期限、`ssl_warned_within_days` は通知済みの最も狭いしきい値（0 は未通知）
 | `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
 | `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
@@ -122,6 +122,5 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 - 公開ステータスページ (`/status/<team>`)。ルートがなく、`/status/...` は `404` を返す
 - メールへの障害の通知。Slack への通知は実装済み
 - 日次集計の画面表示。`uptime_daily` にはデータが入るが、読み出す画面はない
-- SSL 証明書の期限チェック
 
 計画は [プロダクト概要](agents/product.md) に書いています。

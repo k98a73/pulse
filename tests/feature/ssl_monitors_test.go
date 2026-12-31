@@ -108,3 +108,29 @@ func tlsServerExpiringIn(t *testing.T, validFor time.Duration) (*httptest.Server
 
 	return server, roots
 }
+
+func TestRenewedSSLCertificateWarnsAgainWithinAThreshold(t *testing.T) {
+	// Given: a monitor that warned at 7 days for the previous certificate, and a renewed certificate
+	// that is 20 days from expiry.
+	server, roots := tlsServerExpiringIn(t, 20*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+		m.SSLExpiresAt = new(client.Now().Add(5 * 24 * time.Hour))
+		m.SSLWarnedWithinDays = 7
+	})
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+
+	// When: the sweep runs against the renewed certificate.
+	if err := checks.RunDueChecksWith(client.Context(), transport, dial); err != nil {
+		t.Fatal(err)
+	}
+
+	// Then: the 30 day warning fires once for the new certificate.
+	client.AssertDatabaseHas("monitors", db.Values{"id": monitor.ID, "ssl_warned_within_days": 30})
+	dispatched.AssertDispatchedTimes[events.SSLExpiringSoon](1)
+}

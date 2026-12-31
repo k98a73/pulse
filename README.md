@@ -121,5 +121,4 @@ DATABASE_URL=sqlite:storage/database.sqlite go test ./...
 
 - 公開ステータスページ (`/status/<team>`)。稼働率と障害の履歴を表示する
 - メールへの障害の通知
-- SSL 証明書の期限の監視
 - 日次集計の画面表示

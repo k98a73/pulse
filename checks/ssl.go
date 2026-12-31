@@ -68,13 +68,18 @@ func sslWarning(warnedWithinDays, daysLeft int64) (int64, bool) {
 	return threshold, true
 }
 
-func trackSSLExpiry(ctx context.Context, monitor models.Monitor, checkedAt time.Time, expiresAt *time.Time) error {
-	if monitor.IsPaused || expiresAt == nil {
+func trackSSLExpiry(ctx context.Context, monitor models.Monitor, check models.Check, expiresAt *time.Time) error {
+	if monitor.IsPaused || expiresAt == nil || check.Target == nil || *check.Target != monitor.Target {
 		return nil
 	}
 
-	daysLeft := int64(math.Floor(expiresAt.Sub(checkedAt).Hours() / 24))
-	warnedWithinDays, fire := sslWarning(monitor.SSLWarnedWithinDays, daysLeft)
+	// A renewed certificate starts its warnings over, even when it still falls within a threshold.
+	warned := monitor.SSLWarnedWithinDays
+	if monitor.SSLExpiresAt == nil || monitor.SSLExpiresAt.Unix() != expiresAt.Unix() {
+		warned = 0
+	}
+	daysLeft := int64(math.Floor(expiresAt.Sub(check.CheckedAt).Hours() / 24))
+	warnedWithinDays, fire := sslWarning(warned, daysLeft)
 	if _, err := model.Query[models.Monitor]().
 		WhereEq("id", monitor.ID).
 		Update(ctx, db.Values{"ssl_expires_at": *expiresAt, "ssl_warned_within_days": warnedWithinDays}); err != nil {
