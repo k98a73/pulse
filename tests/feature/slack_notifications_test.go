@@ -218,3 +218,24 @@ func TestSSLCheckFailedQueuesAnExpiredCertificateMessage(t *testing.T) {
 		return job.Job.ChannelID == channel.ID && job.Job.Text == "SSL Down (証明書の期限切れ): "+monitor.Name
 	})
 }
+
+func TestSSLCheckRecoveredQueuesARecoveryMessage(t *testing.T) {
+	// Given: a team with a Slack channel and an ssl monitor.
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	monitor := client.Create(factories.Monitor.For(*user.Team, "team"))
+	channel := client.Create(factories.NotificationChannel.For(*user.Team, "team"))
+	queued := queuetest.New(client)
+
+	// When: the ssl check passes again after failing.
+	err := listeners.NotifySlackSSLCheckRecovered(client.Context(), events.SSLCheckRecovered{MonitorID: monitor.ID, TeamID: monitor.TeamID})
+
+	// Then: the channel gets one message naming the monitor as recovered.
+	if err != nil {
+		t.Fatalf("listener returned an error: %v", err)
+	}
+	queued.AssertPushedTimes[jobs.SendSlackNotification](1)
+	queued.AssertPushed[jobs.SendSlackNotification](func(job queuetest.Job[jobs.SendSlackNotification]) bool {
+		return job.Job.ChannelID == channel.ID && job.Job.Text == "SSL 回復: "+monitor.Name
+	})
+}

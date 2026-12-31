@@ -373,3 +373,115 @@ func TestSSLFailureAfterAnHTTPFailureDispatchesOneNotice(t *testing.T) {
 	// Then: the failure of the http check does not suppress the notice for the first ssl failure.
 	dispatched.AssertDispatchedTimes[events.SSLCheckFailed](1)
 }
+
+func TestSSLRecoveryAfterAFailureDispatchesOneNotice(t *testing.T) {
+	// Given: an ssl monitor that fails, and then passes.
+	server, roots := tlsServerExpiringIn(t, 90*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+
+	// When: the connection fails, then the next check passes.
+	runSSLSweep(t, client, refusingDialer, nil)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, dialerTo(server.Listener.Addr().String()), transport)
+
+	// Then: one recovery notice is dispatched for the monitor.
+	dispatched.AssertDispatchedTimes[events.SSLCheckRecovered](1)
+	dispatched.AssertDispatched[events.SSLCheckRecovered](func(e events.SSLCheckRecovered) bool {
+		return e.MonitorID == monitor.ID
+	})
+}
+
+func TestSSLPassingChecksDispatchNoRecoveryNotice(t *testing.T) {
+	// Given: an ssl monitor that keeps passing.
+	server, roots := tlsServerExpiringIn(t, 90*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	healthy := dialerTo(server.Listener.Addr().String())
+
+	// When: two checks in a row pass.
+	runSSLSweep(t, client, healthy, transport)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, healthy, transport)
+
+	// Then: no recovery notice is dispatched.
+	dispatched.AssertDispatchedTimes[events.SSLCheckRecovered](0)
+}
+
+func TestSSLRecoveryAfterRepeatedFailuresDispatchesOneNotice(t *testing.T) {
+	// Given: an ssl monitor whose checks fail twice before passing.
+	server, roots := tlsServerExpiringIn(t, 90*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+
+	// When: the checks fail, fail again, and then pass.
+	runSSLSweep(t, client, refusingDialer, nil)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, refusingDialer, nil)
+	makeDueAgain(t, client, monitor)
+	runSSLSweep(t, client, dialerTo(server.Listener.Addr().String()), transport)
+
+	// Then: the failure and the recovery each dispatch one notice.
+	dispatched.AssertDispatchedTimes[events.SSLCheckFailed](1)
+	dispatched.AssertDispatchedTimes[events.SSLCheckRecovered](1)
+}
+
+func TestSSLRecoveryAfterAnHTTPFailureDispatchesNoNotice(t *testing.T) {
+	// Given: a monitor that failed as an http monitor, and was then changed to ssl with the same target.
+	server, roots := tlsServerExpiringIn(t, 90*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "127.0.0.1:1", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeHTTP
+	})
+	runSSLSweep(t, client, refusingDialer, nil)
+	if _, err := db.Table("monitors").WhereEq("id", monitor.ID).Update(client.Context(), db.Values{
+		"type": models.MonitorTypeSSL,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	makeDueAgain(t, client, monitor)
+
+	// When: the first ssl check passes.
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	runSSLSweep(t, client, dialerTo(server.Listener.Addr().String()), transport)
+
+	// Then: the earlier http failure does not count as an ssl failure to recover from.
+	dispatched.AssertDispatchedTimes[events.SSLCheckRecovered](0)
+}
+
+func TestSSLRecoveryDoesNotResolveAnOpenIncident(t *testing.T) {
+	// Given: an ssl monitor that fails, with an incident already open.
+	server, roots := tlsServerExpiringIn(t, 90*24*time.Hour)
+	client := tests.New(t)
+	dispatched := eventtest.New(client)
+	monitor := dueMonitor(client, "example.com:443", func(_ *factory.Faker, m *models.Monitor) {
+		m.Type = models.MonitorTypeSSL
+	})
+	seedOpenIncident(t, client, monitor)
+	runSSLSweep(t, client, refusingDialer, nil)
+	makeDueAgain(t, client, monitor)
+
+	// When: the check passes again.
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+	runSSLSweep(t, client, dialerTo(server.Listener.Addr().String()), transport)
+
+	// Then: the recovery notice is sent, but the incident stays open and no MonitorRecovered is dispatched.
+	dispatched.AssertDispatchedTimes[events.SSLCheckRecovered](1)
+	if found := incidentsOf(t, client, monitor); len(found) != 1 || found[0].ResolvedAt != nil {
+		t.Fatalf("incident should stay open: %+v", found)
+	}
+	dispatched.AssertNotDispatched[events.MonitorRecovered]()
+}
