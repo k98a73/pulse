@@ -79,9 +79,10 @@ func run(ctx context.Context, monitor models.Monitor, transport http.RoundTrippe
 
 	started := time.Now()
 	check := models.Check{
-		MonitorID: monitor.ID,
-		CheckedAt: checkedAt,
-		Target:    new(monitor.Target),
+		MonitorID:   monitor.ID,
+		CheckedAt:   checkedAt,
+		Target:      new(monitor.Target),
+		MonitorType: new(monitor.Type),
 	}
 	var expiresAt *time.Time
 	var sslErr error

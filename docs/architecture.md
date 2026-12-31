@@ -102,7 +102,7 @@ Pulse の内部の構成と、チェックが実行されるまでの流れを�
 | `teams` | `name`、`slug` | テナント。ユーザーは 1 つのチームに属する |
 | `users` | `team_id`、`email`、`password` | ログインユーザー。サインアップはなく、CLI で作る |
 | `monitors` | `team_id`、`type`、`target`、`interval_seconds`、`timeout_seconds`、`expected_status`、`keyword`、`is_paused`、`next_check_at`、`ssl_expires_at`、`ssl_warned_within_days` | 監視対象。`ssl_expires_at` は直近の成功した `ssl` チェックで読んだ証明書の期限、`ssl_warned_within_days` は通知済みの最も狭いしきい値（0 は未通知）
-| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target` | チェックの 1 回の結果。`checked_at` に索引がある |
+| `checks` | `monitor_id`、`checked_at`、`ok`、`status_code`、`latency_ms`、`error`、`target`、`monitor_type` | チェックの 1 回の結果。`checked_at` に索引がある |
 | `uptime_daily` | `monitor_id`、`date`、`ok_count`、`total_count` | 日ごとの集計。`(monitor_id, date)` が一意 |
 | `incidents` | `monitor_id`、`started_at`、`resolved_at` | 障害。`resolved_at` が空の行が進行中の障害。`(monitor_id, resolved_at)` に索引がある |
 | `notification_channels` | `team_id`、`type`、`target` | 通知先。`type` は `slack` のみで、`target` は Slack Incoming Webhook URL。URL は画面に表示しない |

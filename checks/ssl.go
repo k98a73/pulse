@@ -53,7 +53,8 @@ func probeSSL(ctx context.Context, monitor models.Monitor, dial Dialer, roots *x
 	return check, &expiresAt, nil
 }
 
-// lastCheckFailed reads the newest saved check. Without one, the monitor has not failed yet.
+// lastCheckFailed reports whether the newest saved check is a failed ssl check. A failure
+// saved while the monitor had another type is not an ssl failure, so it does not count.
 func lastCheckFailed(ctx context.Context, monitorID int64) (bool, error) {
 	last, err := model.Query[models.Check]().
 		WhereEq("monitor_id", monitorID).
@@ -65,7 +66,9 @@ func lastCheckFailed(ctx context.Context, monitorID int64) (bool, error) {
 		return false, err
 	}
 
-	return !last[0].Ok, nil
+	sslCheck := last[0].MonitorType != nil && *last[0].MonitorType == models.MonitorTypeSSL
+
+	return sslCheck && !last[0].Ok, nil
 }
 
 // An ssl check that fails does not open an incident, so this notice is the only
