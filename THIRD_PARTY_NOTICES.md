@@ -24,6 +24,20 @@
 - 全文: [third_party/licenses/vercel-labs-ui.txt](third_party/licenses/vercel-labs-ui.txt)
 - 取り込み後に手を加えたファイルがあれば、ここにそのファイルと変更内容を書く(Apache License 2.0 第4条(b))
 
+## humanlayer/skills
+
+- 取り込んだもの: `.agents/skills/pr` の Summary 節(mattpocock/skills の `pr` が HumanLayer の `show-me` スキルをほぼそのまま取り込んだもの。経緯は [.agents/skills/pr/CREDITS.md](.agents/skills/pr/CREDITS.md))
+- 元: https://github.com/humanlayer/skills
+- ライセンス: MIT License、Copyright (c) 2026 HumanLayer
+- 全文: [third_party/licenses/humanlayer-skills.txt](third_party/licenses/humanlayer-skills.txt)
+
+## laravel/go
+
+- 取り込んだもの: アプリの雛形から生成したファイル(`main.go`、`bootstrap/`、`routes/` など。雛形から手を加えたものを含む)と、`.agents/skills/` の `auth-and-authorization`, `database-and-models`, `inertia-frontend`, `queues-and-workflows`, `testing-laravel-go-apps`, `upgrading-laravel-go`, `validation-and-input`, `writing-laravel-go-apps`(雛形に含まれるスキル。手を加えたものを含む)
+- 元: https://github.com/laravel/go
+- ライセンス: MIT License、Copyright (c) Laravel Holdings Inc.
+- 全文: [third_party/licenses/laravel-go.txt](third_party/licenses/laravel-go.txt)
+
 ## cursor/plugins の pstack
 
 - 取り込んだもの: `.agents/skills/` のうち pstack のスキル、`.agents/docs/`、`.claude/agents/`(詳細は [.claude/pstack/SOURCE.md](.claude/pstack/SOURCE.md))
