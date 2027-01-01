@@ -115,6 +115,12 @@ DATABASE_URL=sqlite:storage/database.sqlite go test ./...
 - [デプロイと運用](docs/deployment.md): 本番の構成、CI/CD、定期処理
 - [開発記録](docs/articles/laravel-go.md): Laravel for Go で詰まったことと、わかったこと
 
+## ライセンス
+
+[MIT License](LICENSE)
+
+外部から取り込んだスキルなどには、それぞれの元のライセンスが適用されます。一覧は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
+
 ## 今後の予定
 
 [プロダクト概要](docs/agents/product.md) の計画に沿っています。
