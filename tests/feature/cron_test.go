@@ -186,3 +186,21 @@ func TestCronUptimeRollupsFailsWith500WhenTheTallyFails(t *testing.T) {
 	// Then: it answers 500 so the scheduler records the failure.
 	client.WithToken(testCronToken).Post("/cron/uptime-rollups", url.Values{}).AssertStatus(http.StatusInternalServerError)
 }
+
+func TestCronQueueWorkPingsTheQueueHeartbeatThroughTheQueue(t *testing.T) {
+	// Given: a queue ping URL and the database queue, as in production, with no scheduler loop running.
+	client := cronClient(t, laraveltest.Env(map[string]string{
+		"QUEUE_CONNECTION":            "database",
+		"HEALTHCHECKS_QUEUE_PING_URL": "https://hc-ping.com/queue-uuid",
+	}))
+	pings := httpclienttest.New(client)
+
+	// When: Cloud Scheduler calls the queue endpoint.
+	client.WithToken(testCronToken).Post("/cron/queue-work", url.Values{}).AssertNoContent()
+
+	// Then: a worker processed a heartbeat job, which pinged the queue check and left nothing queued.
+	pings.AssertSent(func(req *httpclienttest.Request) bool {
+		return req.URL == "https://hc-ping.com/queue-uuid"
+	})
+	client.AssertDatabaseCount("jobs", 0)
+}

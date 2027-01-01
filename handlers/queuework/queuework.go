@@ -7,13 +7,17 @@ import (
 
 	"go.laravel.com/queue"
 	"go.laravel.com/web"
+
+	"app/jobs"
 )
 
 // budget stays under the one-minute schedule, so runs do not overlap.
 const budget = 50 * time.Second
 
-// Store runs queued jobs until the queue is empty or the budget ends. Cloud Scheduler
-// calls it every minute, so the container only needs CPU while a request runs.
+// Store dispatches the queue heartbeat, then runs queued jobs until the queue is empty or
+// the budget ends. Cloud Scheduler calls it every minute, so the container only needs CPU
+// while a request runs. No scheduler loop runs in production, so this call is also what
+// dispatches the heartbeat.
 func Store(r *web.Request) *web.Response {
 	ctx, cancel := context.WithTimeout(r, budget)
 	defer cancel()
@@ -27,6 +31,10 @@ func Store(r *web.Request) *web.Response {
 
 	worker, err := q.Worker(connection)
 	if err != nil {
+		return web.Fail(err)
+	}
+
+	if _, err := queue.Dispatch(ctx, jobs.PingQueueHeartbeat{}); err != nil {
 		return web.Fail(err)
 	}
 
