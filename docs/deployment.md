@@ -37,12 +37,13 @@
 
 ## 定期処理
 
-本番では Cloud Scheduler が次の 2 つを呼びます。どちらも `Authorization: Bearer` でトークンを送ります。ジョブの作成と有効化の手順は [運用資料](agents/operations.md) の「Scheduled work」にあります。
+本番では Cloud Scheduler が次の 3 つを呼びます。いずれも `Authorization: Bearer` でトークンを送ります。ジョブの作成と有効化の手順は [運用資料](agents/operations.md) の「Scheduled work」にあります。
 
 | ルート | 頻度 (UTC) | 役割 |
 | --- | --- | --- |
 | `POST /cron/check-runs` | 毎分 | 期限が来たモニターを実行する。成功したら Healthchecks に ping する |
 | `POST /cron/uptime-rollups` | 毎日 00:05 | 前日までの日次集計と、90 日より古いチェックの削除 |
+| `POST /cron/queue-work` | 毎分 | キューの heartbeat ジョブを投入し、キューのジョブを処理する |
 
 次の値は、コードとルートの設定を合わせたものです。
 
@@ -56,6 +57,6 @@ Cloud Scheduler は 1 分より短い間隔で呼べません。そのため、�
 - **外部からの死活監視**: Cloud Monitoring のアップタイムチェックが `/up` を 60 秒ごとに確かめる。複数地域で失敗が続くと通知する
 - **Cloud Run のアラート**: 5xx の急増と、メモリ使用率の高止まりを検知する
 - **エラー追跡**: `SENTRY_DSN` を設定すると、エラーログとエラーを Sentry に送る
-- **定期処理の生存確認**: チェックが成功したときに Healthchecks に ping する。ping が途絶えると、失敗が見える
+- **定期処理の生存確認**: チェックが成功したときに Healthchecks に ping する。ping が途絶えると、失敗が見える。キューは、毎分投入する heartbeat ジョブが実際に処理されたときに ping する（`HEALTHCHECKS_QUEUE_PING_URL` は手で設定する）
 
 詳しい設定と、本番の通知先は [運用資料](agents/operations.md) を参照してください。

@@ -52,10 +52,10 @@ Production runs on Cloud Run (service `pulse`, project `<gcp-project-id>`, asia-
 - **Uptime check**: Cloud Monitoring uptime check `pulse-up` probes `https://pulse.k98a73.com/up` every 60s from USA/EUROPE/ASIA_PACIFIC (5 checker locations, ~216k executions/month, within the 1M free allotment). Alert policy "Pulse /up uptime check failing" fires when 2+ regions fail for 3 minutes. UptimeRobot watches the `run.app` URL independently, so a domain/Cloudflare failure can be told apart from an app failure.
 - **Cloud Run alerts**: "Pulse 5xx responses spiking" (>5 5xx in 5 minutes) and "Pulse memory utilization high" (median >85% for 5 minutes), both notifying the `<notification-email>` email channel.
 - **Error tracking**: Sentry via `SENTRY_DSN` (slog handler + report hook in `bootstrap/app.go`); traces via the `OTEL_EXPORTER_OTLP_TRACES_*` variables in `.env.example`. Keep `OTEL_TRACES_SAMPLER_ARG` low (0.1) to stay inside the free 5M spans/month.
-- **Background heartbeats**: `POST /cron/check-runs` pings `HEALTHCHECKS_SCHEDULER_PING_URL` after a sweep succeeds, so a failing sweep goes silent too. The queue heartbeat (`HEALTHCHECKS_QUEUE_PING_URL`) is not set by the deploy, so it does not ping in production unless it is configured by hand (see the deploy steps). Empty URLs disable the pings (local dev). Recommended Healthchecks.io settings for the scheduler check: period 2 minutes, grace 5 minutes.
+- **Background heartbeats**: `POST /cron/check-runs` pings `HEALTHCHECKS_SCHEDULER_PING_URL` after a sweep succeeds, so a failing sweep goes silent too. `POST /cron/queue-work` dispatches `jobs.PingQueueHeartbeat` before draining the queue, so `HEALTHCHECKS_QUEUE_PING_URL` is pinged only when a queued job is actually processed. The deploy does not set that URL; configure it by hand. Empty URLs disable the pings (local dev). Recommended Healthchecks.io settings for both checks: period 2 minutes, grace 5 minutes.
 - **External watchdog**: UptimeRobot (free) watches `/up` independently of GCP so a GCP-wide outage or project misconfiguration still pages us.
 
-Silent failure modes this covers: web down (uptime check), Cloud Scheduler job not firing or failing (scheduler heartbeat goes silent; the scheduler job's failure log also shows it), exceptions (Sentry), infra 5xx and memory pressure (Cloud Run alerts).
+Silent failure modes this covers: web down (uptime check), Cloud Scheduler job not firing or failing (the matching heartbeat goes silent; the scheduler job's failure log also shows it), exceptions (Sentry), infra 5xx and memory pressure (Cloud Run alerts).
 
 ## Scheduled work (Cloud Scheduler)
 
@@ -65,7 +65,7 @@ Production has no in-container scheduler. Two Cloud Scheduler HTTP jobs call the
 | --- | --- | --- | --- |
 | `POST /cron/check-runs` | `pulse-due-checks` | `* * * * *` (UTC) | Runs every monitor whose `next_check_at` is due (at most 150 s of starts per call), then pings the scheduler heartbeat on success. |
 | `POST /cron/uptime-rollups` | `pulse-uptime-rollups` | `5 0 * * *` (UTC) | Rolls up uptime per day and prunes checks older than 90 days (same as `commands/schedule.go`). |
-| `POST /cron/queue-work` | `pulse-queue-work` | `* * * * *` (UTC) | Runs queued jobs (database queue) until the queue is empty or 50 s pass, so runs do not overlap. |
+| `POST /cron/queue-work` | `pulse-queue-work` | `* * * * *` (UTC) | Dispatches the queue heartbeat job, then runs queued jobs (database queue) until the queue is empty or 50 s pass, so runs do not overlap. |
 
 Behavior to know:
 
@@ -116,7 +116,7 @@ Scheduler jobs are created before the merge in a paused state. The old revision 
    gcloud scheduler jobs describe pulse-due-checks --project=<gcp-project-id> --location=asia-northeast1
    ```
    The `run` command's reference does not say what it returns, so check the attempt's result in the `describe` output or the job's logs. A `204` from `POST /cron/check-runs` is the expected result. Then check that the Healthchecks scheduler check turns green.
-5. **Queue Healthchecks check.** The deploy does not set `HEALTHCHECKS_QUEUE_PING_URL`, so the queue ping stays off unless it is set by hand. Check the queue check's state in the Healthchecks.io dashboard after the deploy; this change did not verify whether the worker sends that ping.
+5. **Queue Healthchecks check.** The deploy does not set `HEALTHCHECKS_QUEUE_PING_URL`, so set it by hand. Then check that the Healthchecks queue check turns green.
 
 Flags verified against the gcloud reference (docs.cloud.google.com/sdk/gcloud/reference): `scheduler jobs create http` (`--schedule`, `--time-zone`, `--uri`, `--http-method`, `--headers`, `--attempt-deadline`, `--location`), `scheduler jobs pause`, `resume` and `run` (`--location`, `--project`), `secrets create --data-file=-`, `run services update` (`--update-secrets`, `--region`), and `run services update-traffic --to-revisions=REVISION-NAME=PERCENTAGE`.
 

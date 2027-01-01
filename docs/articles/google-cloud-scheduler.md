@@ -53,3 +53,24 @@ Cloud Scheduler から Cloud Run の `/cron/*` を叩く構成を本番に出し
 
 - プロジェクト ID、アカウント名、ジョブの URI やトークンは記事に載せない
 - コマンド出力を貼る場合はプレースホルダに置き換える
+
+## scale-to-zero 化で、キューの heartbeat を投入する処理だけが消えた
+
+### 症状
+
+Healthchecks のキュー用チェックが Down になった。一方で、`/cron/queue-work` は毎分 `204` を返していた。
+
+### 原因
+
+- heartbeat のジョブ（`jobs.PingQueueHeartbeat`）を毎分投入していたのは、コンテナ内の `schedule:work` だった
+- Cloud Scheduler への移行で `schedule:work` と `queue:work` を外した。移行時点ではキューを使わない構成にしたため、手順に「キュー用チェックを手で pause する」と書いた
+- その後 `/cron/queue-work` でキューの実行を戻したが、heartbeat の投入は戻さなかった
+- 本番の `HEALTHCHECKS_QUEUE_PING_URL` は設定されたままだったので、ping を待つチェックだけが残った
+
+### 切り分け
+
+- Cloud Run のログで `jobs.PingQueueHeartbeat` の最終実行時刻を調べ、revision の作成時刻と突き合わせた（移行の revision が作られる数秒前が最後だった）
+
+### 学び
+
+- 常駐プロセスを HTTP 呼び出しに置き換えるときは、`commands/schedule.go` の全タスクに移行先があるかを 1 件ずつ確認する
